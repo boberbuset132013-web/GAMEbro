@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS users (
   display_name TEXT NOT NULL DEFAULT 'Игрок',
   balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
   gold REAL NOT NULL DEFAULT 0 CHECK (gold >= 0),
+  gold_bits INTEGER NOT NULL DEFAULT 0 CHECK (gold_bits >= 0),
   equipped_item TEXT NOT NULL DEFAULT '',
   description TEXT NOT NULL DEFAULT '',
   work_count INTEGER NOT NULL DEFAULT 0 CHECK (work_count >= 0),
