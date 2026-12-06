@@ -97,13 +97,13 @@ export async function handleDuelMessage(message, env) {
 
   await sendTelegram(env.BOT_TOKEN, "sendMessage", {
     chat_id: message.chat.id,
-    text: "⚔️ Вызов на дуэль\n\n" + escapeHtml(fromName) + " вызывает " + escapeHtml(toName) +
-      ".\nУ приглашённого игрока есть 5 минут, чтобы принять или отклонить вызов.",
+    text: "⚔️ <b>ВЫЗОВ НА ДУЭЛЬ</b>\n━━━━━━━━━━━━━━━━\n👤 " + escapeHtml(fromName) + " вызывает " + escapeHtml(toName) +
+      " на бой!\n\n⏳ На принятие вызова: <b>5 минут</b>.\n📩 После принятия ходовые кнопки придут участникам в личные сообщения.",
     parse_mode: "HTML",
     reply_markup: {
       inline_keyboard: [[
-        { text: "Принять", callback_data: "di:" + inviteId + ":accept" },
-        { text: "Отклонить", callback_data: "di:" + inviteId + ":decline" },
+        { text: "⚔️ Принять вызов", callback_data: "di:" + inviteId + ":accept" },
+        { text: "✖️ Отклонить", callback_data: "di:" + inviteId + ":decline" },
       ]],
     },
   });
@@ -238,9 +238,9 @@ async function startBotDuel(message, env) {
   const state = newState();
   const board = await sendTelegram(env.BOT_TOKEN, "sendMessage", {
     chat_id: userId,
-    text: duelBoard(displayName(message.from), "Бот-мечник", state, "Ты вызываешь бота на дуэль. Твой ход."),
+    text: duelBoard(displayName(message.from), "🤖 Бот-мечник", state, "🔥 <b>Бой начался!</b> Твой ход. Выбери действие ниже."),
     parse_mode: "HTML",
-    reply_markup: actionKeyboard(gameId, 1),
+    reply_markup: actionKeyboard(gameId, 1, state, "p1"),
   });
 
   await env.shop_db.prepare(
@@ -325,7 +325,7 @@ async function handleActionCallback(query, env) {
   if (Number(session.is_private) === 1) {
     await editTelegram(env.BOT_TOKEN, session.chat_id, session.group_message_id,
       duelBoard(session.p1_name, session.p2_name, state, resultText),
-      actionKeyboard(gameId, nextRevision));
+      actionKeyboard(gameId, nextRevision, state, "p1"));
   } else {
     await editTelegram(env.BOT_TOKEN, session.chat_id, session.group_message_id,
       duelBoard(session.p1_name, session.p2_name, state, resultText));
@@ -350,9 +350,9 @@ async function promptTurn(env, gameId, userId, state, revision, p1Name, p2Name, 
   const playerName = String(userId) === String(session.p1_id) ? p1Name : p2Name;
   const sent = await sendTelegram(env.BOT_TOKEN, "sendMessage", {
     chat_id: userId,
-    text: duelBoard(p1Name, p2Name, state, "Твой ход, " + playerName + ". Выбери действие."),
+    text: duelBoard(p1Name, p2Name, state, "🎯 <b>ТВОЙ ХОД, " + escapeHtml(playerName) + "!</b>\nВыбери действие. На ход даётся 5 минут."),
     parse_mode: "HTML",
-    reply_markup: actionKeyboard(gameId, revision),
+    reply_markup: actionKeyboard(gameId, revision, state, String(userId) === String(session.p1_id) ? "p1" : "p2"),
   });
   await env.shop_db.prepare(
     "UPDATE duel_sessions SET turn_prompt_message_id = ? WHERE game_id = ? AND revision = ?",
@@ -483,10 +483,13 @@ async function sendStats(env, chatId, userId) {
   const row = await env.shop_db.prepare(
     "SELECT wins, losses FROM duel_stats WHERE chat_id = ? AND telegram_id = ?",
   ).bind(String(chatId), String(userId)).first();
+  const wins = Number(row?.wins || 0);
+  const losses = Number(row?.losses || 0);
+  const total = wins + losses;
   await sendTelegram(env.BOT_TOKEN, "sendMessage", {
     chat_id: chatId,
-    text: "Твоя статистика дуэлей: " + Number(row?.losses || 0) + " L 💀 / " +
-      Number(row?.wins || 0) + " W 👑.",
+    text: "📊 <b>ТВОЯ СТАТИСТИКА ДУЭЛЕЙ</b>\n━━━━━━━━━━━━━━━━\n👑 Победы: <b>" + wins + "</b>\n💀 Поражения: <b>" + losses + "</b>\n⚔️ Всего боёв: <b>" + total + "</b>",
+    parse_mode: "HTML",
   });
 }
 
@@ -498,12 +501,12 @@ async function sendTop(env, chatId) {
   ).bind(String(chatId)).all();
   const rows = result.results || [];
   const lines = rows.map((row, i) =>
-    (i + 1) + ". " + escapeHtml(row.display_name || "Игрок") + " — " +
-    Number(row.wins || 0) + " W 👑 / " + Number(row.losses || 0) + " L 💀"
+    (i + 1) + ". <b>" + escapeHtml(row.display_name || "Игрок") + "</b> — 👑 " +
+    Number(row.wins || 0) + " побед / 💀 " + Number(row.losses || 0) + " поражений"
   );
   await sendTelegram(env.BOT_TOKEN, "sendMessage", {
     chat_id: chatId,
-    text: "🏆 <b>ТОП ДУЭЛИ (30 игроков)</b>\n\n" + (lines.length ? lines.join("\n") : "Пока нет завершённых дуэлей."),
+    text: "🏆 <b>АРЕНА GAMEbro · ТОП-30</b>\n━━━━━━━━━━━━━━━━\n\n" + (lines.length ? lines.join("\n") : "Пока нет завершённых дуэлей."),
     parse_mode: "HTML",
   });
 }
@@ -535,22 +538,30 @@ function displayName(user) {
 }
 
 function duelBoard(p1Name, p2Name, state, result) {
-  const bar = (hp) => "█".repeat(Math.max(0, Math.min(10, Math.floor(hp / 10)))) +
-    "░".repeat(10 - Math.max(0, Math.min(10, Math.floor(hp / 10))));
-  return "⚔️ <b>ДУЭЛЬ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n" +
-    "🔴 <b>" + escapeHtml(p1Name) + "</b>\n<code>" + bar(state.p1_hp) + "</code> " + state.p1_hp + "/100\n" +
-    "Лечения: " + state.p1_heals + "/3" + (state.p1_shield ? " · щит" : "") + "\n\n" +
-    "🔵 <b>" + escapeHtml(p2Name) + "</b>\n<code>" + bar(state.p2_hp) + "</code> " + state.p2_hp + "/100\n" +
-    "Лечения: " + state.p2_heals + "/3" + (state.p2_shield ? " · щит" : "") + "\n" +
-    (result ? "\n" + result : "");
+  const bar = (hp) => {
+    const safeHp = Math.max(0, Math.min(100, Number(hp) || 0));
+    const filled = Math.round(safeHp / 10);
+    const unit = safeHp > 60 ? "🟩" : safeHp > 30 ? "🟨" : "🟥";
+    return unit.repeat(filled) + "⬛".repeat(10 - filled);
+  };
+  const fighter = (icon,name,hp,heals,shield) =>
+    icon + " <b>" + escapeHtml(name) + "</b>\n" + bar(hp) + "  <b>" + Math.max(0,Math.min(100,Number(hp)||0)) + "/100 HP</b>\n" +
+    "💚 Лечения: <b>" + heals + "/3</b>  " + (shield ? "🛡️ Щит активен" : "▫️ Без щита");
+  return "⚔️ <b>АРЕНА GAMEbro</b>\n━━━━━━━━━━━━━━━━\n" +
+    fighter("🔴",p1Name,state.p1_hp,state.p1_heals,state.p1_shield) + "\n\n" +
+    fighter("🔵",p2Name,state.p2_hp,state.p2_heals,state.p2_shield) +
+    (result ? "\n\n━━━━━━━━━━━━━━━━\n" + result : "");
 }
 
-function actionKeyboard(gameId, revision) {
-  return { inline_keyboard: [[
-    { text: "Атака", callback_data: "gd:" + gameId + ":" + revision + ":attack" },
-    { text: "Щит", callback_data: "gd:" + gameId + ":" + revision + ":shield" },
-    { text: "Лечение", callback_data: "gd:" + gameId + ":" + revision + ":heal" },
-  ]] };
+function actionKeyboard(gameId, revision, state, player = "p1") {
+  const heals = Number(state?.[player + "_heals"] || 0);
+  return { inline_keyboard: [
+    [
+      { text: "⚔️ АТАКА", callback_data: "gd:" + gameId + ":" + revision + ":attack" },
+      { text: "🛡️ ЩИТ", callback_data: "gd:" + gameId + ":" + revision + ":shield" },
+    ],
+    [{ text: heals > 0 ? "💚 ЛЕЧЕНИЕ +35 · " + heals : "💚 ЛЕЧЕНИЕ (0)", callback_data: "gd:" + gameId + ":" + revision + ":heal" }],
+  ] };
 }
 
 async function editTelegram(token, chatId, messageId, text, replyMarkup) {
