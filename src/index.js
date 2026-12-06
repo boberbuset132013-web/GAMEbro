@@ -444,6 +444,8 @@ async function handleProfile(message, user, env) {
     "💰 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>\n" +
     "💠 Голд: <b>" + formatGold(row.gold) + "</b>\n" +
     "🪙 Кусочки голды: <b>" + formatNumber(row.gold_bits) + "</b>\n" +
+    "👑 VIP: <b>" + (Number(row.vip_permanent || 0) === 1 ? "навсегда" : Number(row.vip_until || 0) > Math.floor(Date.now() / 1000) ? "активен" : "нет") + "</b>\n" +
+    "☑️ Синяя галочка: <b>" + (Number(row.blue_check || 0) === 1 ? "есть" : "нет") + "</b>\n" +
     "🏅 Экипировано: " + equipped + "\n" +
     "🧰 Работ: <b>" + formatNumber(row.work_count) + "</b> | Передач: <b>" + formatNumber(row.transfer_count) + "</b>\n" +
     "🔥 Серия входов: <b>" + formatNumber(row.login_streak) + " дн.</b>\n" +
@@ -605,7 +607,11 @@ async function handleStart(message,user,env) {
 
 async function handleHelp(message,env) {
   const text="🎮 <b>КОМАНДЫ GAMEbro 1.0.0</b>\n\n"+
-    "💼 <code>работать</code> — награда раз в 30 минут\n"+
+    "💼 <code>работать</code> — награда и бонусы\n"+
+    "🛒 <code>магазин</code> — открыть магазин\n"+
+    "🎒 <code>инвентарь</code> — список предметов\n"+
+    "🧩 <code>использовать предмет N</code> — применить предмет\n"+
+    "↩️ <code>снять перк</code> — снять экипированный перк\n"+
     "👤 <code>профиль</code> — посмотреть профиль\n"+
     "📝 <code>+описание текст</code> — изменить описание\n"+
     "🎁 <code>передать очки 100</code> — передать очки ответом на сообщение\n"+
