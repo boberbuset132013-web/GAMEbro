@@ -12,6 +12,11 @@ CREATE TABLE IF NOT EXISTS users (
   login_streak INTEGER NOT NULL DEFAULT 0 CHECK (login_streak >= 0),
   last_seen_day TEXT,
   last_work_at INTEGER,
+  vip_permanent INTEGER NOT NULL DEFAULT 0,
+  vip_until INTEGER NOT NULL DEFAULT 0,
+  blue_check INTEGER NOT NULL DEFAULT 0,
+  backpack_until INTEGER NOT NULL DEFAULT 0,
+  rubber_band_until INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -25,11 +30,6 @@ CREATE TABLE IF NOT EXISTS user_achievements (
 CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC);
 CREATE INDEX IF NOT EXISTS idx_user_achievements_user ON user_achievements(telegram_id);
 
-ALTER TABLE users ADD COLUMN vip_permanent INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE users ADD COLUMN vip_until INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE users ADD COLUMN blue_check INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE users ADD COLUMN backpack_until INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE users ADD COLUMN rubber_band_until INTEGER NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS inventory (
   telegram_id TEXT NOT NULL,
