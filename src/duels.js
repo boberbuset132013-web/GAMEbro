@@ -306,10 +306,6 @@ async function handleActionCallback(query, env) {
       session.p1_name, session.p2_name, false);
   }
 
-  await env.shop_db.prepare(
-    "UPDATE duel_sessions SET turn_prompt_message_id = ? WHERE game_id = ? AND revision = ?",
-  ).bind(Number(session.is_private) === 1 ? null : null, gameId, nextRevision).run();
-
   await answerCallback(env.BOT_TOKEN, query.id, "Ход принят.");
 }
 
