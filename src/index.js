@@ -686,7 +686,7 @@ async function handleProfile(message, user, env) {
     "🏆 Достижения: <b>" + formatNumber(achievementStats?.total || 0) + "/" + ACHIEVEMENTS.length + "</b>\n\n" +
     "📝 <i>" + description + "</i>";
 
-  await sendMessage(env.BOT_TOKEN, message.chat.id, profile, mainMenuKeyboard(user.id));
+  await sendOrEditMessage(env.BOT_TOKEN, message.chat.id, message.editMessageId, profile, mainMenuKeyboard(user.id));
 }
 
 async function handleDescription(message, user, env, rawDescription) {
@@ -723,11 +723,9 @@ async function startPromoSession(message, user, env) {
     "ON CONFLICT(telegram_id) DO UPDATE SET expires_at = excluded.expires_at",
   ).bind(String(user.id), now + PROMO_SESSION_SECONDS).run();
 
-  await sendMessage(
-    env.BOT_TOKEN,
-    message.chat.id,
+  await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,
     "🎫 <b>Ввод промокода</b>\n\nОтправь код одним сообщением. У тебя есть 5 минут.\nДля отмены напиши «отмена».",
-  );
+    mainMenuKeyboard(user.id));
 }
 
 async function handlePromoSessionInput(message, user, env) {
@@ -842,22 +840,18 @@ async function handleDailyPromoList(message, env) {
   ).bind(now).all();
   const rows = result.results || [];
   if (!rows.length) {
-    await sendMessage(env.BOT_TOKEN, message.chat.id,
+    await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,
       "🎁 Сегодняшние промокоды ещё не опубликованы. Новые коды появляются ежедневно после 09:00 по московскому времени.",
-      mainMenuKeyboard(message.from.id),
-    );
+      mainMenuKeyboard(message.from.id));
     return;
   }
   const lines = rows.map((row, index) =>
     (index + 1) + ". <code>" + escapeHtml(row.code) + "</code>",
   );
-  await sendMessage(
-    env.BOT_TOKEN,
-    message.chat.id,
+  await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,
     "🎁 <b>ЕЖЕДНЕВНЫЕ ПРОМОКОДЫ</b>\n\n" + lines.join("\n") +
       "\n\nКаждый код можно активировать один раз. Срок действия — 24 часа.",
-    mainMenuKeyboard(message.from.id),
-  );
+    mainMenuKeyboard(message.from.id));
 }
 
 async function trackDailyLogin(db, userId) {
@@ -944,7 +938,7 @@ async function handleAchievements(message,env,onlyEarned) {
   const earned=new Set((result.results||[]).map((row)=>row.achievement_id));
   const selected=onlyEarned?ACHIEVEMENTS.filter((item)=>earned.has(item.id)):ACHIEVEMENTS;
   if(onlyEarned && selected.length===0) {
-    await sendMessage(env.BOT_TOKEN,message.chat.id,"🏆 У тебя пока нет достижений (0/"+ACHIEVEMENTS.length+").",mainMenuKeyboard(message.from.id));
+    await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,"🏆 У тебя пока нет достижений (0/"+ACHIEVEMENTS.length+").",mainMenuKeyboard(message.from.id));
     return;
   }
   const grouped=new Map();
@@ -964,17 +958,25 @@ async function handleAchievements(message,env,onlyEarned) {
   }
   const heading=onlyEarned?"🏆 <b>ТВОИ ДОСТИЖЕНИЯ ("+earned.size+"/"+ACHIEVEMENTS.length+")</b>\n\n":
     "🏆 <b>ДОСТИЖЕНИЯ GAMEbro ("+earned.size+"/"+ACHIEVEMENTS.length+")</b>\n\n";
-  await sendChunkedMessage(env.BOT_TOKEN,message.chat.id,heading+rows.join("\n"),3500,mainMenuKeyboard(message.from.id));
+  await sendChunkedMessage(env.BOT_TOKEN,message.chat.id,heading+rows.join("\n"),3500,mainMenuKeyboard(message.from.id),message.editMessageId);
 }
 
-async function sendChunkedMessage(token,chatId,text,maxLength=3500,finalExtra={}) {
+async function sendChunkedMessage(token,chatId,text,maxLength=3500,finalExtra={},firstMessageId=null) {
+  const chunks=[];
   let part="";
   for(const line of text.split("\n")) {
     const candidate=part?part+"\n"+line:line;
-    if(candidate.length>maxLength && part) { await sendMessage(token,chatId,part); part=line; }
+    if(candidate.length>maxLength && part) { chunks.push(part); part=line; }
     else part=candidate;
   }
-  if(part) await sendMessage(token,chatId,part,finalExtra);
+  if(part) chunks.push(part);
+  if(!chunks.length) return;
+  if(firstMessageId) {
+    await sendOrEditMessage(token,chatId,firstMessageId,chunks[0],finalExtra);
+    for(const chunk of chunks.slice(1)) await sendMessage(token,chatId,chunk);
+    return;
+  }
+  for(let i=0;i<chunks.length;i++) await sendMessage(token,chatId,chunks[i],i===chunks.length-1?finalExtra:{});
 }
 
 async function handleStart(message,user,env,startPayload = "") {
@@ -1050,7 +1052,7 @@ async function sendGroupPrivatePrompt(message,env,command,rawText) {
       url: "https://t.me/" + botUsername + "?start=" + await createGroupStartPayload(message.chat.id,env),
     }]] },
   } : {};
-  await sendMessage(env.BOT_TOKEN,message.chat.id,text,extra);
+  await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,text,extra);
 }
 
 async function getBotUsername(env) {
@@ -1105,7 +1107,7 @@ async function handleMainMenu(message,user,env) {
     "📋 <b>ГЛАВНОЕ МЕНЮ</b>\n\n" +
     "Выбери, куда направишься.\n\n" +
     "⏰ <b>До обновления 7.5 (C):</b> 🎉 Уже вышло!";
-  await sendMessage(env.BOT_TOKEN,message.chat.id,text,mainMenuKeyboard(user.id));
+  await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,text,mainMenuKeyboard(user.id));
 }
 
 async function dispatchCallbackQuery(query, env) {
@@ -1172,7 +1174,7 @@ async function getChatAISettings(db, chatId) {
     .bind(id).first();
 }
 
-async function showChatAISettings(chat, user, env) {
+async function showChatAISettings(chat, user, env, messageId=null) {
   if (!["group", "supergroup"].includes(chat.type)) {
     await sendMessage(env.BOT_TOKEN, chat.id, "Настройки ИИ доступны только в групповых чатах.");
     return;
@@ -1186,7 +1188,7 @@ async function showChatAISettings(chat, user, env) {
   const enabled = Number(settings.enabled) === 1;
   const mode = settings.agree_mode === "agree" ? "Всегда соглашается" : "По умолчанию";
   const button = (label, action) => ({ text: label, callback_data: "gai:" + action });
-  await sendMessage(env.BOT_TOKEN, chat.id,
+  await sendOrEditMessage(env.BOT_TOKEN, chat.id, messageId,
     "⚙️ <b>Настройка ИИ чата</b>\n\n" +
     "Статус: <b>" + (enabled ? "Включён" : "Выключен") + "</b>\n" +
     "Модель: <b>" + escapeHtml(model.label) + "</b>\n" +
@@ -1218,7 +1220,7 @@ async function handleChatAICallback(query, env) {
   if (action === "toggle_on" || action === "toggle_off") {
     await env.shop_db.prepare("UPDATE chat_ai_settings SET enabled = ?, updated_at = ? WHERE chat_id = ?")
       .bind(action === "toggle_on" ? 1 : 0, Date.now(), String(chat.id)).run();
-    await showChatAISettings(chat, query.from, env);
+    await showChatAISettings(chat, query.from, env, query.message.message_id);
     return true;
   }
   if (action === "models") {
@@ -1230,7 +1232,7 @@ async function handleChatAICallback(query, env) {
       })));
     }
     rows.push([{ text: "⬅️ Назад", callback_data: "gai:back" }]);
-    await sendMessage(env.BOT_TOKEN, chat.id, "🧠 <b>Выбери модель Cloudflare Workers AI</b>", {
+    await sendOrEditMessage(env.BOT_TOKEN, chat.id, query.message.message_id, "🧠 <b>Выбери модель Cloudflare Workers AI</b>", {
       reply_markup: { inline_keyboard: rows },
     });
     return true;
@@ -1241,18 +1243,18 @@ async function handleChatAICallback(query, env) {
     if (!model) return true;
     await env.shop_db.prepare("UPDATE chat_ai_settings SET model_id = ?, updated_at = ? WHERE chat_id = ?")
       .bind(model.id, Date.now(), String(chat.id)).run();
-    await showChatAISettings(chat, query.from, env);
+    await showChatAISettings(chat, query.from, env, query.message.message_id);
     return true;
   }
   if (action === "mode") {
     const next = settings.agree_mode === "agree" ? "default" : "agree";
     await env.shop_db.prepare("UPDATE chat_ai_settings SET agree_mode = ?, updated_at = ? WHERE chat_id = ?")
       .bind(next, Date.now(), String(chat.id)).run();
-    await showChatAISettings(chat, query.from, env);
+    await showChatAISettings(chat, query.from, env, query.message.message_id);
     return true;
   }
   if (action === "back") {
-    await showChatAISettings(chat, query.from, env);
+    await showChatAISettings(chat, query.from, env, query.message.message_id);
     return true;
   }
   return true;
@@ -1328,10 +1330,10 @@ async function handleMenuCallback(query,env) {
     const groupCommand = action === "promo" ? "промокод"
       : action === "daily_promos" ? "промокоды дня"
       : action === "home" ? "меню" : action;
-    await sendGroupPrivatePrompt({ chat: message.chat, from: query.from },env,groupCommand,groupCommand);
+    await sendGroupPrivatePrompt({ chat: message.chat, from: query.from, editMessageId: message.message_id },env,groupCommand,groupCommand);
     return true;
   }
-  const fakeMessage = { chat: message.chat, from: query.from, text: "" };
+  const fakeMessage = { chat: message.chat, from: query.from, text: "", editMessageId: message.message_id };
   try {
     await ensureSchema(env.shop_db);
     await ensureUser(env.shop_db,query.from);
@@ -1368,6 +1370,9 @@ async function handleMenuCallback(query,env) {
       case "daily_promos":
         await handleDailyPromoList(fakeMessage, env);
         break;
+      case "duels":
+        await showDuelMenu(fakeMessage,query.from,env);
+        break;
       case "duel_bot":
         if (message.chat.type !== "private") {
           await sendGroupPrivatePrompt({ chat: message.chat, from: query.from },env,"дуэль на мечах","дуэль на мечах");
@@ -1385,20 +1390,17 @@ async function handleMenuCallback(query,env) {
         await handleDuelMessage(fakeMessage,env);
         break;
       case "duel_player":
-        await sendMessage(env.BOT_TOKEN,message.chat.id,
-          "👥 <b>Дуэль с игроком</b>\n\nВ групповом чате ответь на сообщение соперника текстом <code>дуэль</code>.\n\n⚠️ Перед принятием вызова оба игрока должны открыть личный чат с ботом и отправить /start.");
+        await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.message_id,
+          "👥 <b>Дуэль с игроком</b>\n\nВ групповом чате ответь на сообщение соперника текстом <code>дуэль</code>.\n\nПеред принятием вызова оба игрока должны открыть личный чат с ботом и отправить /start.",
+          { reply_markup:{ inline_keyboard:[[{ text:"⬅️ Арена дуэлей",callback_data:"gm:"+query.from.id+":duels" }],[{ text:"Главное меню",callback_data:"gm:"+query.from.id+":home" }]] } });
         break;
       default:
-        await sendMessage(
-          env.BOT_TOKEN,
-          message.chat.id,
-          "🔄 Эта кнопка из старого меню. Вот актуальная навигация:",
-          mainMenuKeyboard(query.from.id),
-        );
+        await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.message_id,
+          "🔄 Эта кнопка из старого меню. Вот актуальная навигация:",mainMenuKeyboard(query.from.id));
     }
   } catch (error) {
     console.error("Menu callback failed:",error?.message || "Unknown error");
-    await sendMessage(env.BOT_TOKEN,message.chat.id,"⚠️ Не удалось открыть раздел. Попробуй ещё раз или отправь /start.");
+    await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.message_id,"⚠️ Не удалось открыть раздел. Попробуй ещё раз или отправь /start.",mainMenuKeyboard(query.from.id));
   }
   return true;
 }
@@ -1406,7 +1408,7 @@ async function handleMenuCallback(query,env) {
 async function showDuelMenu(message,user,env) {
   const id = String(user.id);
   const button = (label,action) => ({ text:label, callback_data:"gm:" + id + ":" + action });
-  await sendMessage(env.BOT_TOKEN,message.chat.id,
+  await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,
     "⚔️ <b>АРЕНА ДУЭЛЕЙ</b>\n\nВыбери режим боя.\n\n🤖 С ботом можно сразиться в личном чате.\n👥 Для вызова игрока ответь на его сообщение в группе словом «дуэль».",
     { reply_markup:{ inline_keyboard:[
       [button("🤖 Дуэль с ботом","duel_bot")],
@@ -1446,9 +1448,9 @@ async function handleHelp(message,env) {
     "📊 <code>топ</code> — рейтинг игроков";
   const keyboard = message.chat.type === "private" ? mainMenuKeyboard(message.from.id) : {};
   if (message.chat.type !== "private") {
-    await sendMessage(env.BOT_TOKEN,message.chat.id,text + "\n\n📩 Личные разделы: открой личный чат с ботом через /start.",keyboard);
+    await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,text + "\n\n📩 Личные разделы: открой личный чат с ботом через /start.",keyboard);
   } else {
-    await sendMessage(env.BOT_TOKEN,message.chat.id,text,keyboard);
+    await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,text,keyboard);
   }
 }
 
@@ -1527,9 +1529,10 @@ async function handleTop(message, env) {
 
   const players = result.results || [];
   if (players.length === 0) {
-    await sendMessage(
+    await sendOrEditMessage(
       env.BOT_TOKEN,
       message.chat.id,
+      message.editMessageId,
       "🏆 <b>ТОП ИГРОКОВ</b>\nПока игроков нет.",
       mainMenuKeyboard(message.from.id),
     );
@@ -1543,12 +1546,28 @@ async function handleTop(message, env) {
       " — " + formatNumber(player.balance) + "🌀";
   });
 
-  await sendMessage(
+  await sendOrEditMessage(
     env.BOT_TOKEN,
     message.chat.id,
+    message.editMessageId,
     "🏆 <b>ТОП ИГРОКОВ GAMEbro</b>\n\n" + lines.join("\n"),
     mainMenuKeyboard(message.from.id),
   );
+}
+
+async function sendOrEditMessage(token,chatId,messageId,text,extra={}) {
+  if(!messageId) return await sendMessage(token,chatId,text,extra);
+  const response=await fetch("https://api.telegram.org/bot"+token+"/editMessageText",{
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({chat_id:chatId,message_id:Number(messageId),text,parse_mode:"HTML",disable_web_page_preview:true,...extra}),
+  });
+  let result;
+  try { result=await response.json(); } catch { throw new Error("Telegram editMessageText returned an unreadable response."); }
+  if(!response.ok || result?.ok!==true) {
+    if(String(result?.description||"").toLowerCase().includes("message is not modified")) return null;
+    throw new Error("Telegram editMessageText failed: "+(result?.description||response.status));
+  }
+  return result.result;
 }
 
 async function sendMessage(token, chatId, text, extra = {}) {
