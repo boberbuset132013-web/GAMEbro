@@ -3,6 +3,7 @@ import { ensureStoreSchema, handleStoreCallback, handleStoreMessage, isStoreMess
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 
 const BOT_VERSION = "1.0.0";
+const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
 const WORK_COOLDOWN_MS = 30 * 60 * 1000;
 const WORK_REWARD_MIN = 300;
 const WORK_REWARD_MAX = 400;
@@ -228,6 +229,7 @@ async function ensureSchema(db) {
 
 async function handleUpdate(update, env) {
   const callbackQuery = update?.callback_query;
+  if (callbackQuery && await handleMenuCallback(callbackQuery, env)) return;
   if (callbackQuery && await handleDuelCallback(callbackQuery, env)) return;
   if (callbackQuery && await handleStoreCallback(callbackQuery, env)) return;
 
@@ -275,13 +277,13 @@ async function handleUpdate(update, env) {
   }
   if (command === "меню") {
     await awardAchievement(env, message.from.id, "menu_1", message.chat.id);
-    await handleHelp(message, env);
+    await handleMainMenu(message, message.from, env);
     return;
   }
   if (command === "создатели") {
     await awardAchievement(env, message.from.id, "creators", message.chat.id);
-    const creatorId = env.CREATOR_TELEGRAM_ID ? "<code>" + escapeHtml(String(env.CREATOR_TELEGRAM_ID)) + "</code>" : "не указан в настройках Worker";
-    await sendMessage(env.BOT_TOKEN, message.chat.id, "👑 <b>Создатель GAMEbro</b>\nID: " + creatorId);
+    const creatorLink = '<a href="https://t.me/' + CREATOR_USERNAME + '">@' + CREATOR_USERNAME + "</a>";
+    await sendMessage(env.BOT_TOKEN, message.chat.id, "👑 <b>Создатель GAMEbro</b>\n👤 " + creatorLink);
     return;
   }
   if (command === "ачивки" || command === "ачивка" || command === "достижения") {
@@ -439,10 +441,12 @@ async function handleProfile(message, user, env) {
     "SELECT COUNT(*) AS total FROM user_achievements WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
 
-  const isCreator = env.CREATOR_TELEGRAM_ID &&
-    String(env.CREATOR_TELEGRAM_ID) === String(user.id);
+  const isCreator = String(user.username || "").toLowerCase() === CREATOR_USERNAME.toLowerCase() ||
+    (env.CREATOR_TELEGRAM_ID && String(env.CREATOR_TELEGRAM_ID) === String(user.id));
 
-  const role = isCreator ? "🎩 <b>Создатель бота</b>" : "🎮 <b>Игрок</b>";
+  const role = isCreator
+    ? '🎩 <b>Создатель бота</b> · <a href="https://t.me/' + CREATOR_USERNAME + '">@' + CREATOR_USERNAME + "</a>"
+    : "🎮 <b>Игрок</b>";
   const equipped = row.equipped_item ? escapeHtml(row.equipped_item) : "—";
   const description = row.description
     ? escapeHtml(row.description)
@@ -610,8 +614,128 @@ async function sendChunkedMessage(token,chatId,text,maxLength=3500) {
 
 async function handleStart(message,user,env) {
   await checkBalanceAchievements(env.shop_db,user.id,message.chat.id,env);
+  await handleMainMenu(message,user,env);
+}
+
+async function handleMainMenu(message,user,env) {
+  const creatorLink = '<a href="https://t.me/' + CREATOR_USERNAME + '">@' + CREATOR_USERNAME + "</a>";
+  const text = "👤 " + creatorLink + "\n" +
+    "📋 <b>ГЛАВНОЕ МЕНЮ</b>\n\n" +
+    "Выбери, куда направишься.\n\n" +
+    "⏰ <b>До обновления 7.5 (C):</b> 🎉 Уже вышло!";
+  await sendMessage(env.BOT_TOKEN,message.chat.id,text,mainMenuKeyboard(user.id));
+}
+
+function mainMenuKeyboard(userId) {
+  const id = String(userId);
+  const button = (label, action) => ({ text: label, callback_data: "gm:" + id + ":" + action });
+  return { reply_markup: { inline_keyboard: [
+    [button("💼 Работа", "work"), button("👤 Профиль", "profile")],
+    [button("🛒 Магазин", "shop"), button("🎒 Инвентарь", "inventory")],
+    [button("⚔️ Дуэли", "duels"), button("🏆 Достижения", "achievements")],
+    [button("📊 Топ игроков", "top"), button("❔ Помощь", "help")],
+  ] } };
+}
+
+async function handleMenuCallback(query,env) {
+  const data = String(query?.data || "");
+  if (!data.startsWith("gm:")) return false;
+  const [,ownerId,action] = data.split(":");
+  if (String(query.from?.id || "") !== ownerId) {
+    await answerMenuCallback(env.BOT_TOKEN,query.id,"Это меню другого игрока.",true);
+    return true;
+  }
+  await answerMenuCallback(env.BOT_TOKEN,query.id,"Открываю…");
+  const message = query.message;
+  if (!message?.chat?.id) return true;
+  const fakeMessage = { chat: message.chat, from: query.from, text: "" };
+  try {
+    await ensureSchema(env.shop_db);
+    await ensureUser(env.shop_db,query.from);
+    switch (action) {
+      case "home":
+        await handleMainMenu(fakeMessage,query.from,env);
+        break;
+      case "work":
+        await handleWork(fakeMessage,query.from,env);
+        break;
+      case "profile":
+        await handleProfile(fakeMessage,query.from,env);
+        break;
+      case "shop":
+        fakeMessage.text = "магазин";
+        await handleStoreMessage(fakeMessage,env);
+        break;
+      case "inventory":
+        fakeMessage.text = "инвентарь";
+        await handleStoreMessage(fakeMessage,env);
+        break;
+      case "achievements":
+        await handleAchievements(fakeMessage,env,false);
+        break;
+      case "my_achievements":
+        await handleAchievements(fakeMessage,env,true);
+        break;
+      case "top":
+        await handleTop(fakeMessage,env);
+        break;
+      case "help":
+        await handleHelp(fakeMessage,env);
+        break;
+      case "duels":
+        await showDuelMenu(fakeMessage,query.from,env);
+        break;
+      case "duel_bot":
+        if (message.chat.type !== "private") {
+          await sendMessage(env.BOT_TOKEN,message.chat.id,"🤖 Дуэль с ботом доступна в личном чате. Открой личные сообщения с ботом и отправь /start.");
+        } else {
+          fakeMessage.text = "дуэль на мечах";
+          await handleDuelMessage(fakeMessage,env);
+        }
+        break;
+      case "duel_stats":
+        fakeMessage.text = "дуэль стата";
+        await handleDuelMessage(fakeMessage,env);
+        break;
+      case "duel_top":
+        fakeMessage.text = "топ дуэлей";
+        await handleDuelMessage(fakeMessage,env);
+        break;
+      case "duel_player":
+        await sendMessage(env.BOT_TOKEN,message.chat.id,
+          "👥 <b>Дуэль с игроком</b>\n\nВ групповом чате ответь на сообщение соперника текстом <code>дуэль</code>.\n\n⚠️ Перед принятием вызова оба игрока должны открыть личный чат с ботом и отправить /start.");
+        break;
+      default:
+        await sendMessage(env.BOT_TOKEN,message.chat.id,"Неизвестная кнопка меню. Отправь /start.");
+    }
+  } catch (error) {
+    console.error("Menu callback failed:",error?.message || "Unknown error");
+    await sendMessage(env.BOT_TOKEN,message.chat.id,"⚠️ Не удалось открыть раздел. Попробуй ещё раз или отправь /start.");
+  }
+  return true;
+}
+
+async function showDuelMenu(message,user,env) {
+  const id = String(user.id);
+  const button = (label,action) => ({ text:label, callback_data:"gm:" + id + ":" + action });
   await sendMessage(env.BOT_TOKEN,message.chat.id,
-    "🎮 <b>Добро пожаловать в GAMEbro 1.0.0!</b>\nПрофиль и баланс уже готовы. Напиши «помощь», чтобы увидеть команды.\n🏆 Достижения: «ачивки».");
+    "⚔️ <b>АРЕНА ДУЭЛЕЙ</b>\n\nВыбери режим боя.\n\n🤖 С ботом можно сразиться в личном чате.\n👥 Для вызова игрока ответь на его сообщение в группе словом «дуэль».",
+    { reply_markup:{ inline_keyboard:[
+      [button("🤖 Дуэль с ботом","duel_bot")],
+      [button("👥 Вызвать игрока","duel_player")],
+      [button("📊 Моя статистика","duel_stats"),button("🏆 Топ дуэлей","duel_top")],
+      [button("⬅️ Главное меню","home")],
+    ] } });
+}
+
+async function answerMenuCallback(token,callbackId,text="",alert=false) {
+  const response = await fetch("https://api.telegram.org/bot" + token + "/answerCallbackQuery",{
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({callback_query_id:callbackId,text:String(text).slice(0,190),show_alert:Boolean(alert)}),
+  });
+  let result;
+  try { result = await response.json(); } catch { throw new Error("Telegram callback response was unreadable."); }
+  if (!response.ok || result?.ok !== true) throw new Error("Telegram callback failed: " + (result?.description || response.status));
 }
 
 async function handleHelp(message,env) {
@@ -621,7 +745,8 @@ async function handleHelp(message,env) {
     "🎒 <code>инвентарь</code> — список предметов\n"+
     "🧩 <code>использовать предмет N</code> — применить предмет\n"+
     "↩️ <code>снять перк</code> — снять экипированный перк\n"+
-    "⚔️ <code>дуэль на мечах</code> — дуэль с ботом в личке или вызов игрока ответом\n"+
+    "⚔️ <code>дуэль на мечах</code> — дуэль с ботом в личке\n"+
+    "👥 <code>дуэль</code> — вызвать игрока ответом на его сообщение\n"+
     "📊 <code>дуэль стата</code> — личная статистика дуэлей\n"+
     "🏆 <code>топ дуэлей</code> — рейтинг чата по победам\n"+
     "👤 <code>профиль</code> — посмотреть профиль\n"+
@@ -632,7 +757,7 @@ async function handleHelp(message,env) {
     "🏅 <code>мои ачивки</code> — полученные достижения\n"+
     "📊 <code>топ</code> — рейтинг игроков\n"+
     "🆔 <code>мой id</code> — показать Telegram ID";
-  await sendMessage(env.BOT_TOKEN,message.chat.id,text);
+  await sendMessage(env.BOT_TOKEN,message.chat.id,text,mainMenuKeyboard(message.from.id));
 }
 
 async function handleTransfer(message,user,env,match) {
@@ -728,7 +853,7 @@ async function handleTop(message, env) {
   );
 }
 
-async function sendMessage(token, chatId, text) {
+async function sendMessage(token, chatId, text, extra = {}) {
   const response = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -737,6 +862,7 @@ async function sendMessage(token, chatId, text) {
       text,
       parse_mode: "HTML",
       disable_web_page_preview: true,
+      ...extra,
     }),
   });
 
