@@ -16,6 +16,24 @@ const DAILY_PROMO_HOUR = 9;
 const DAILY_PROMO_REWARDS = ["bear", "coffee", "tea", "chocolate", "lemonade"];
 const CHAT_AI_MODELS = [{"id":"@cf/deepseek-ai/deepseek-v4.1-flash-1017","label":"DeepSeek V4.1 Flash"},{"id":"@cf/zai-org/glm-5.3","label":"GLM 5.3"},{"id":"@cf/google/gemma-4-26b-a4b-it","label":"Gemma 4 26B"},{"id":"@cf/qwen/qwen3.8-27b","label":"Qwen 3.8 27B"},{"id":"@cf/meta/llama-3.3-70b-instruct-fp8-fast","label":"Llama 3.3 70B"},{"id":"@cf/meta/llama-4-scout-17b-16e-instruct","label":"Llama 4 Scout"}];
 const DEFAULT_CHAT_AI_MODEL = CHAT_AI_MODELS[0].id;
+const GROUP_START_ACTIONS = Object.freeze({
+  menu: { command: "меню", purpose: "открыть главное меню" },
+  work: { command: "работать", purpose: "получить игровые очки" },
+  profile: { command: "профиль", purpose: "посмотреть свой профиль и баланс" },
+  shop: { command: "магазин", purpose: "открыть магазин" },
+  inventory: { command: "инвентарь", purpose: "посмотреть свои предметы" },
+  remove_perk: { command: "снять перк", purpose: "снять экипированный перк" },
+  promo: { command: "промокод", purpose: "ввести промокод" },
+  daily: { command: "промокоды дня", purpose: "посмотреть ежедневные промокоды" },
+  achievements: { command: "ачивки", purpose: "посмотреть список достижений" },
+  my_achievements: { command: "мои ачивки", purpose: "посмотреть полученные достижения" },
+  top: { command: "топ", purpose: "посмотреть рейтинг игроков" },
+  duel: { command: "дуэль", purpose: "вызвать игрока на дуэль", note: "Отправь команду ответом на сообщение игрока." },
+  transfer: { command: "передать очки 100", purpose: "передать очки игроку", note: "Ответь на сообщение игрока или укажи его @username." },
+  description: { command: "+описание текст", purpose: "изменить описание профиля" },
+  item: { command: "использовать предмет N", purpose: "использовать предмет из инвентаря" },
+  general: { command: "меню", purpose: "открыть главное меню" },
+});
 
 const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
@@ -384,6 +402,11 @@ async function ensureSchema(db) {
     "CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
   ).run();
   await db.prepare(
+    "CREATE TABLE IF NOT EXISTS group_user_links (" +
+      "chat_id TEXT NOT NULL, telegram_id TEXT NOT NULL, linked_at INTEGER NOT NULL, " +
+      "PRIMARY KEY (chat_id, telegram_id))",
+  ).run();
+  await db.prepare(
     "CREATE TABLE IF NOT EXISTS chat_ai_settings (" +
       "chat_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, " +
       "model_id TEXT NOT NULL DEFAULT '" + DEFAULT_CHAT_AI_MODEL + "', " +
@@ -479,9 +502,12 @@ async function handleUpdate(update, env) {
   await checkDailyAchievements(env.shop_db, message.from.id, Number(daily?.login_streak || 0), message.chat.id, env);
   await checkBalanceAchievements(env.shop_db, message.from.id, message.chat.id, env);
 
-  if (message.chat.type !== "private" && requiresPrivateChat(command, rawText, startCommand)) {
-    await sendGroupPrivatePrompt(message, env, command, rawText);
-    return;
+  if (["group", "supergroup"].includes(message.chat.type) && requiresPrivateChat(command, rawText, startCommand)) {
+    const linked = await isGroupUserLinked(env.shop_db, message.chat.id, message.from.id);
+    if (!linked) {
+      await sendGroupPrivatePrompt(message, env, command, rawText);
+      return;
+    }
   }
 
   if (command === "промокод") {
@@ -996,30 +1022,74 @@ async function handleStart(message,user,env,startPayload = "") {
     "👑 Создатель: " + creatorLink;
   await sendMessage(env.BOT_TOKEN,message.chat.id,welcome,mainMenuKeyboard(user.id));
 
-  const sourceGroupId = await verifyGroupStartPayload(startPayload,env);
-  if (sourceGroupId) {
-    try {
-      const playerLink = '<a href="tg://user?id=' + escapeHtml(String(user.id)) + '">' +
-        escapeHtml([user.first_name,user.last_name].filter(Boolean).join(" ") || "Игрок") + "</a>";
-      const userTag = user.username ? " (@" + escapeHtml(user.username) + ")" : "";
-      await sendMessage(env.BOT_TOKEN,sourceGroupId,
-        "✅ <b>Личный доступ GAMEbro подключён!</b>\n\n" + playerLink + userTag + " открыл личный чат с ботом.\n\n" +
-        "Теперь используй команды в личке:\n" +
-        "📋 <code>меню</code> — открыть главное меню и выбрать раздел.\n" +
-        "💰 <code>работать</code> — выполнить работу и получить 🌀 очки.\n" +
-        "👤 <code>профиль</code> — посмотреть баланс и статистику.\n\n" +
-        "💡 Баланс и время перезарядки работы общие для всех чатов.");
-    } catch (error) {
-      console.error("Could not notify source group after /start:",error?.message || "Unknown error");
-    }
+  const groupLink = await verifyGroupStartPayload(startPayload,env);
+  if (!groupLink) return;
+
+  try {
+    await env.shop_db.prepare(
+      "INSERT INTO group_user_links (chat_id, telegram_id, linked_at) VALUES (?, ?, ?) " +
+      "ON CONFLICT(chat_id, telegram_id) DO UPDATE SET linked_at = excluded.linked_at",
+    ).bind(groupLink.chatId,String(user.id),Date.now()).run();
+
+    const playerLink = '<a href="tg://user?id=' + escapeHtml(String(user.id)) + '">' +
+      escapeHtml([user.first_name,user.last_name].filter(Boolean).join(" ") || "Игрок") + "</a>";
+    const userTag = user.username ? " (@" + escapeHtml(user.username) + ")" : "";
+    const action = GROUP_START_ACTIONS[groupLink.actionCode] || GROUP_START_ACTIONS.general;
+    const instruction = "Чтобы " + escapeHtml(action.purpose) + ", напиши в этой группе <code>" +
+      escapeHtml(action.command) + "</code>." + (action.note ? "\n" + escapeHtml(action.note) : "");
+    await sendMessage(env.BOT_TOKEN,groupLink.chatId,
+      "✅ <b>Личный доступ GAMEbro подключён!</b>\n\n" +
+      playerLink + userTag + ", теперь можешь продолжить прямо в этой группе.\n\n" +
+      instruction + "\n\n" +
+      "Другие команды здесь: <code>меню</code>, <code>работать</code>, <code>профиль</code>, " +
+      "<code>магазин</code>, <code>инвентарь</code>, <code>ачивки</code>, <code>топ</code>, <code>дуэль</code>.\n" +
+      "Повторно открывать личный чат для этой группы не нужно.");
+  } catch (error) {
+    console.error("Could not link source group after /start:",error?.message || "Unknown error");
   }
 }
 
 function requiresPrivateChat(command,rawText,startCommand) {
   if (startCommand) return true;
   const text = String(rawText || "").trim().toLowerCase();
-  return ["меню","работать","фарма","профиль","мой профиль","магазин","/shop","инвентарь","снять перк","снять","промокод","промокоды дня"]
-    .includes(command) || text === "/shop" || /^использовать предмет(?:\s+\d+)?$/.test(text) || text.startsWith("+описание ");
+  const accountCommands = [
+    "меню","работать","фарма","профиль","мой профиль","топ","топ бота",
+    "магазин","shop","инвентарь","снять перк","снять","промокод","промокоды дня",
+    "ачивки","ачивка","достижения","мои ачивки","мои достижения",
+    "дуэль","дуэль на мечах","дуэль стата","дуэль статистика","топ дуэлей","дуэли",
+  ];
+  return accountCommands.includes(command) ||
+    text === "/shop" ||
+    /^использовать предмет(?:\s+\d+)?$/.test(text) ||
+    text.startsWith("+описание ") ||
+    /^передать\s+очки(?:\s|$)/i.test(text);
+}
+
+function getGroupStartActionCode(command,rawText) {
+  const text = String(rawText || "").trim().toLowerCase();
+  if (/^передать\s+очки(?:\s|$)/i.test(text)) return "transfer";
+  if (text.startsWith("+описание ")) return "description";
+  if (/^использовать предмет(?:\s+\d+)?$/.test(text)) return "item";
+  if (command === "снять перк" || command === "снять") return "remove_perk";
+  if (command.startsWith("мои ")) return "my_achievements";
+  if (command.startsWith("дуэль")) return "duel";
+  const codes = {
+    меню: "menu", работать: "work", фарма: "work",
+    профиль: "profile", "мой профиль": "profile",
+    магазин: "shop", shop: "shop", инвентарь: "inventory",
+    промокод: "promo", "промокоды дня": "daily",
+    ачивки: "achievements", ачивка: "achievements", достижения: "achievements",
+    "мои ачивки": "my_achievements", "мои достижения": "my_achievements",
+    топ: "top", "топ бота": "top",
+  };
+  return codes[command] || "general";
+}
+
+async function isGroupUserLinked(db,chatId,userId) {
+  const row = await db.prepare(
+    "SELECT 1 AS linked FROM group_user_links WHERE chat_id = ? AND telegram_id = ?",
+  ).bind(String(chatId),String(userId)).first();
+  return Boolean(row?.linked);
 }
 
 async function sendGroupPrivatePrompt(message,env,command,rawText) {
@@ -1030,33 +1100,20 @@ async function sendGroupPrivatePrompt(message,env,command,rawText) {
     console.error("Could not resolve bot username:",error?.message || "Unknown error");
   }
 
+  const actionCode = getGroupStartActionCode(command,rawText);
+  const action = GROUP_START_ACTIONS[actionCode] || GROUP_START_ACTIONS.general;
   const playerName = [message.from.first_name,message.from.last_name].filter(Boolean).join(" ") || "Игрок";
-  const requested = command === "работать" || command === "фарма"
-    ? "работать"
-    : command === "меню" ? "открыть меню"
-    : command === "профиль" || command === "мой профиль" ? "открыть профиль"
-    : command === "магазин" || command === "/shop" ? "открыть магазин"
-    : command === "инвентарь" ? "открыть инвентарь"
-    : command === "промокод" ? "ввести промокод"
-    : command === "промокоды дня" ? "посмотреть промокоды дня"
-    : command === "дуэль на мечах" ? "начать дуэль"
-    : rawText.toLowerCase().startsWith("+описание ") ? "изменить описание"
-    : rawText.toLowerCase().startsWith("использовать предмет") ? "использовать предмет"
-    : command === "start" ? "открыть личный доступ" : "использовать GAMEbro";
-  const text = "📩 <b>" + escapeHtml(playerName) + ", продолжим в личных сообщениях!</b>\n\n" +
-    "Для работы с личным балансом и игровыми разделами открой личный чат с GAMEbro и нажми <b>Start</b>.\n" +
-    "Так твой прогресс будет привязан к аккаунту и сохранится при переходе между группами.\n\n" +
-    "После нажатия Start бот сам отправит сюда подтверждение подключения.\n\n" +
-    "В личке используй:\n" +
-    "📋 <code>меню</code> — выбрать нужный раздел.\n" +
-    "💰 <code>работать</code> — получить очки 🌀.\n" +
-    "👤 <code>профиль</code> — посмотреть баланс и статистику.\n\n" +
-    "💡 Ты вызвал команду: <b>" + escapeHtml(requested) + "</b>. Баланс и перезарядка общие для всех чатов.";
+  const text = "📩 <b>" + escapeHtml(playerName) + ", сначала подключи GAMEbro!</b>\n\n" +
+    "Ты впервые используешь игровые команды в этой группе. Открой личный чат с ботом и нажми <b>Start</b>.\n" +
+    "После этого вернись сюда: бот подтвердит подключение и ты сможешь продолжить прямо в этой группе.\n\n" +
+    "Твой запрос: <b>" + escapeHtml(action.purpose) + "</b>. После подключения напиши <code>" +
+    escapeHtml(action.command) + "</code>." + (action.note ? "\n" + escapeHtml(action.note) : "");
 
   const extra = botUsername ? {
     reply_markup: { inline_keyboard: [[{
       text: "📩 Открыть личный чат с GAMEbro",
-      url: "https://t.me/" + botUsername + "?start=" + await createGroupStartPayload(message.chat.id,env),
+      url: "https://t.me/" + botUsername + "?start=" +
+        await createGroupStartPayload(message.chat.id,env,actionCode),
     }]] },
   } : {};
   await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,text,extra);
@@ -1079,29 +1136,49 @@ async function getBotUsername(env) {
   return username;
 }
 
-async function createGroupStartPayload(chatId,env) {
+async function createGroupStartPayload(chatId,env,actionCode="menu") {
   const id = BigInt(String(chatId));
   const idPart = (id < 0n ? "n" : "p") + (id < 0n ? -id : id).toString(16);
-  const signature = await signGroupPayload(idPart,env);
-  return "g" + idPart + "_" + signature;
+  const safeAction = Object.hasOwn(GROUP_START_ACTIONS,actionCode) ? actionCode : "general";
+  const signature = await signGroupPayload(idPart,env,safeAction);
+  return "g" + idPart + "_" + safeAction + "_" + signature;
 }
 
 async function verifyGroupStartPayload(payload,env) {
-  const match = String(payload || "").match(/^g([np][0-9a-f]{1,16})_([A-Za-z0-9_-]{12})$/i);
-  if (!match) return null;
-  const expected = await signGroupPayload(match[1],env);
-  if (!constantTimeEqual(expected,match[2])) return null;
-  const sign = match[1][0] === "n" ? -1n : 1n;
-  const id = BigInt("0x" + match[1].slice(1)) * sign;
-  return id.toString();
+  const value = String(payload || "");
+  const current = value.match(/^g([np][0-9a-f]{1,16})_([a-z_]{3,20})_([A-Za-z0-9_-]{12})$/i);
+  const legacy = value.match(/^g([np][0-9a-f]{1,16})_([A-Za-z0-9_-]{12})$/i);
+  let idPart, actionCode, suppliedSignature, legacyFormat = false;
+  if (current) {
+    idPart = current[1];
+    actionCode = current[2].toLowerCase();
+    suppliedSignature = current[3];
+    if (!Object.hasOwn(GROUP_START_ACTIONS,actionCode)) return null;
+  } else if (legacy) {
+    idPart = legacy[1];
+    actionCode = "general";
+    suppliedSignature = legacy[2];
+    legacyFormat = true;
+  } else {
+    return null;
+  }
+
+  const expected = await signGroupPayload(idPart,env,legacyFormat ? "" : actionCode);
+  if (!constantTimeEqual(expected,suppliedSignature)) return null;
+  const sign = idPart[0] === "n" ? -1n : 1n;
+  const id = BigInt("0x" + idPart.slice(1)) * sign;
+  return { chatId:id.toString(), actionCode };
 }
 
-async function signGroupPayload(idPart,env) {
+async function signGroupPayload(idPart,env,actionCode="") {
   const secret = String(env.TELEGRAM_WEBHOOK_SECRET || env.BOT_TOKEN || "");
   const key = await crypto.subtle.importKey(
     "raw",new TextEncoder().encode(secret),{ name:"HMAC",hash:"SHA-256" },false,["sign"],
   );
-  const signature = await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("GAMEbro group start:" + idPart));
+  const signedValue = actionCode
+    ? "GAMEbro group start:" + idPart + ":" + actionCode
+    : "GAMEbro group start:" + idPart;
+  const signature = await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(signedValue));
   const shortSignature = new Uint8Array(signature).slice(0,9);
   let binary = "";
   for (const byte of shortSignature) binary += String.fromCharCode(byte);
@@ -1333,11 +1410,21 @@ async function handleMenuCallback(query,env) {
   await answerMenuCallback(env.BOT_TOKEN,query.id,"Открываю…");
   const message = query.message;
   if (!message?.chat?.id) return true;
-  if (message.chat.type !== "private" && ["home","profile","shop","inventory","promo","daily_promos"].includes(action)) {
+  const groupAccountActions = [
+    "home","profile","shop","inventory","achievements","my_achievements","top",
+    "promo","daily_promos","duels","duel_bot","duel_stats","duel_top","duel_player",
+  ];
+  if (["group","supergroup"].includes(message.chat.type) &&
+      groupAccountActions.includes(action) &&
+      !await isGroupUserLinked(env.shop_db,message.chat.id,query.from.id)) {
     const groupCommand = action === "promo" ? "промокод"
       : action === "daily_promos" ? "промокоды дня"
+      : action === "duels" || action.startsWith("duel_") ? "дуэль"
       : action === "home" ? "меню" : action;
-    await sendGroupPrivatePrompt({ chat: message.chat, from: query.from, editMessageId: message.message_id },env,groupCommand,groupCommand);
+    await sendGroupPrivatePrompt(
+      { chat: message.chat, from: query.from, editMessageId: message.message_id },
+      env,groupCommand,groupCommand,
+    );
     return true;
   }
   const fakeMessage = { chat: message.chat, from: query.from, text: "", editMessageId: message.message_id };
