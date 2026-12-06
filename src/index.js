@@ -1,8 +1,14 @@
 const WORK_COOLDOWN_MS = 30 * 60 * 1000;
-const WORK_REWARD_MIN = 120;
-const WORK_REWARD_MAX = 300;
+const WORK_REWARD_MIN = 300;
+const WORK_REWARD_MAX = 400;
+const WORK_BONUS = 500;
 
-const COMMANDS = ["работать", "фарма", "профиль", "мой профиль"];
+const COMMANDS = [
+  "работать", "фарма",
+  "профиль", "мой профиль",
+  "топ", "топ бота",
+  "кубы", "кубик",
+];
 
 export default {
   async fetch(request, env) {
@@ -165,12 +171,46 @@ async function ensureSchema(db) {
       "display_name TEXT NOT NULL DEFAULT 'Игрок', " +
       "balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0), " +
       "gold REAL NOT NULL DEFAULT 0 CHECK (gold >= 0), " +
+      "blood_crystals INTEGER NOT NULL DEFAULT 0 CHECK (blood_crystals >= 0), " +
+      "equipped_item TEXT NOT NULL DEFAULT '', " +
       "description TEXT NOT NULL DEFAULT '', " +
+      "fishing_location TEXT NOT NULL DEFAULT '', " +
+      "fishing_rod TEXT NOT NULL DEFAULT '', " +
+      "fishing_bait INTEGER NOT NULL DEFAULT 0, " +
+      "fishing_bait_max INTEGER NOT NULL DEFAULT 0, " +
+      "fishing_level INTEGER NOT NULL DEFAULT 1, " +
+      "fish_count INTEGER NOT NULL DEFAULT 0, " +
+      "fish_species INTEGER NOT NULL DEFAULT 0, " +
+      "achievements_count INTEGER NOT NULL DEFAULT 0, " +
+      "achievements_total INTEGER NOT NULL DEFAULT 157, " +
       "work_count INTEGER NOT NULL DEFAULT 0 CHECK (work_count >= 0), " +
       "last_work_at INTEGER, " +
       "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP" +
     ")",
   ).run();
+
+  // Safe migration for players already stored in the old users table.
+  const info = await db.prepare("PRAGMA table_info(users)").all();
+  const existing = new Set((info.results || []).map((column) => column.name));
+  const additions = [
+    ["blood_crystals", "INTEGER NOT NULL DEFAULT 0"],
+    ["equipped_item", "TEXT NOT NULL DEFAULT ''"],
+    ["fishing_location", "TEXT NOT NULL DEFAULT ''"],
+    ["fishing_rod", "TEXT NOT NULL DEFAULT ''"],
+    ["fishing_bait", "INTEGER NOT NULL DEFAULT 0"],
+    ["fishing_bait_max", "INTEGER NOT NULL DEFAULT 0"],
+    ["fishing_level", "INTEGER NOT NULL DEFAULT 1"],
+    ["fish_count", "INTEGER NOT NULL DEFAULT 0"],
+    ["fish_species", "INTEGER NOT NULL DEFAULT 0"],
+    ["achievements_count", "INTEGER NOT NULL DEFAULT 0"],
+    ["achievements_total", "INTEGER NOT NULL DEFAULT 157"],
+  ];
+
+  for (const [name, definition] of additions) {
+    if (!existing.has(name)) {
+      await db.prepare("ALTER TABLE users ADD COLUMN " + name + " " + definition).run();
+    }
+  }
 
   await db.prepare(
     "CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC)",
@@ -194,7 +234,19 @@ async function handleUpdate(update, env) {
     return;
   }
 
-  await handleProfile(message, message.from, env);
+  if (command === "профиль" || command === "мой профиль") {
+    await handleProfile(message, message.from, env);
+    return;
+  }
+
+  if (command === "топ" || command === "топ бота") {
+    await handleTop(message, env);
+    return;
+  }
+
+  if (command === "кубы" || command === "кубик") {
+    await handleDice(message, env);
+  }
 }
 
 function normalizeCommand(raw) {
@@ -227,73 +279,166 @@ async function ensureUser(db, user) {
 async function handleWork(message, user, env) {
   const db = env.shop_db;
   const now = Date.now();
-  const reward = randomInt(WORK_REWARD_MIN, WORK_REWARD_MAX);
 
-  const result = await db.prepare(
-    "UPDATE users SET balance = balance + ?, work_count = work_count + 1, last_work_at = ? " +
-    "WHERE telegram_id = ? AND (last_work_at IS NULL OR last_work_at <= ?)",
+  // Reserve the cooldown atomically so two simultaneous messages cannot pay twice.
+  const reservation = await db.prepare(
+    "UPDATE users SET last_work_at = ? WHERE telegram_id = ? " +
+    "AND (last_work_at IS NULL OR last_work_at <= ?)",
   )
-    .bind(reward, now, String(user.id), now - WORK_COOLDOWN_MS)
+    .bind(now, String(user.id), now - WORK_COOLDOWN_MS)
     .run();
 
-  if (Number(result.meta?.changes || 0) > 0) {
+  if (Number(reservation.meta?.changes || 0) === 0) {
     const row = await db.prepare(
-      "SELECT balance FROM users WHERE telegram_id = ?",
+      "SELECT last_work_at FROM users WHERE telegram_id = ?",
     )
       .bind(String(user.id))
       .first();
 
-    if (!row) throw new Error("Player row disappeared after work reward.");
+    const lastWorkAt = Number(row?.last_work_at || now);
+    const remaining = Math.max(1000, WORK_COOLDOWN_MS - (now - lastWorkAt));
 
     await sendMessage(
       env.BOT_TOKEN,
       message.chat.id,
-      "<b>Работа выполнена!</b>\n" +
-        "Ты получил: <b>+" + formatNumber(reward) + " 🌀</b>\n" +
-        "Баланс: <b>" + formatNumber(row.balance) + " 🌀</b>",
+      "⏳ Следующая работа будет доступна через <b>" + formatDuration(remaining) + "</b>.",
     );
     return;
   }
 
+  const passed = randomInt(1, 100) <= 50;
+
+  if (!passed) {
+    await sendMessage(
+      env.BOT_TOKEN,
+      message.chat.id,
+      "❌ <b>НЕЗАЧЁТ!</b>\n" +
+        "В этот раз работа не засчитана. Награда не начислена.\n" +
+        "⏳ Следующая попытка через <b>30 мин.</b>",
+    );
+    return;
+  }
+
+  const reward = randomInt(WORK_REWARD_MIN, WORK_REWARD_MAX);
+  const bonus = WORK_BONUS;
+  const crystals = randomInt(1, 100);
+
+  await db.prepare(
+    "UPDATE users SET balance = balance + ?, blood_crystals = blood_crystals + ?, " +
+    "work_count = work_count + 1 WHERE telegram_id = ?",
+  )
+    .bind(reward + bonus, crystals, String(user.id))
+    .run();
+
   const row = await db.prepare(
-    "SELECT last_work_at FROM users WHERE telegram_id = ?",
+    "SELECT balance FROM users WHERE telegram_id = ?",
   )
     .bind(String(user.id))
     .first();
 
-  const lastWorkAt = Number(row?.last_work_at || now);
-  const remaining = Math.max(1000, WORK_COOLDOWN_MS - (now - lastWorkAt));
+  if (!row) throw new Error("Player row disappeared after work reward.");
+
+  const duration = randomInt(30, 90);
+  const minutes = Math.floor(duration / 60);
+  const seconds = duration % 60;
 
   await sendMessage(
     env.BOT_TOKEN,
     message.chat.id,
-    "Ты уже работал. Попробуй снова через <b>" + formatDuration(remaining) + "</b>.",
+    "✅ <b>ЗАЧЁТ!</b> Через " + minutes + " мин " + seconds + " сек\n" +
+      "💰 ВЫ заработали <b>" + formatNumber(reward) + "🌀</b>\n" +
+      "🌕 +" + formatNumber(bonus) + "🌀\n" +
+      "📊 Итого: <b>" + formatNumber(row.balance) + "🌀</b>\n" +
+      "🩸 +" + formatNumber(crystals) + " кровавых кристаллов",
   );
 }
 
 async function handleProfile(message, user, env) {
   const row = await env.shop_db.prepare(
-    "SELECT username, display_name, balance, gold, description, work_count FROM users WHERE telegram_id = ?",
+    "SELECT display_name, balance, gold, blood_crystals, equipped_item, description, " +
+    "fishing_location, fishing_rod, fishing_bait, fishing_bait_max, fishing_level, " +
+    "fish_count, fish_species, achievements_count, achievements_total " +
+    "FROM users WHERE telegram_id = ?",
   )
     .bind(String(user.id))
     .first();
 
   if (!row) throw new Error("Player profile was not found.");
 
-  const name = escapeHtml(row.display_name || "Игрок");
-  const username = row.username ? "@" + escapeHtml(row.username) : "не указан";
-  const description = row.description ? escapeHtml(row.description) : "Не задано";
+  const isCreator = env.CREATOR_TELEGRAM_ID &&
+    String(env.CREATOR_TELEGRAM_ID) === String(user.id);
+
+  const role = isCreator ? "🎩 <b>Создатель бота</b>" : "🎮 <b>Игрок</b>";
+  const equipped = row.equipped_item ? escapeHtml(row.equipped_item) : "—";
+  const description = row.description
+    ? escapeHtml(row.description)
+    : "Описание не задано";
+  const fishingLocation = row.fishing_location
+    ? escapeHtml(row.fishing_location)
+    : "🌊 Не открыта";
+  const fishingRod = row.fishing_rod
+    ? escapeHtml(row.fishing_rod)
+    : "Удочка не выбрана";
 
   const profile =
-    "<b>Профиль игрока</b>\n" +
-    "Имя: <b>" + name + "</b>\n" +
-    "Username: " + username + "\n\n" +
-    "Баланс: <b>" + formatNumber(row.balance) + " 🌀</b>\n" +
-    "Золото: <b>" + formatGold(row.gold) + "</b>\n" +
-    "Работ выполнено: <b>" + formatNumber(row.work_count) + "</b>\n\n" +
-    "Описание: " + description;
+    "👤 <b>ТВОЙ ПРОФИЛЬ</b> 🎩\n\n" +
+    role + "\n" +
+    "💰 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>\n" +
+    "💠 Голд: <b>" + formatGold(row.gold) + "</b>\n" +
+    "🩸 Кровавых кристаллов: <b>" + formatNumber(row.blood_crystals) + "</b>\n" +
+    "🏅 Экипировано: " + equipped + "\n\n" +
+    "📝 <i>" + description + "</i>\n\n" +
+    "🎣 Рыбалка: " + fishingLocation + "\n" +
+    "   " + fishingRod + "\n" +
+    "   🪱 Приманка: " + formatNumber(row.fishing_bait) + "/" +
+      formatNumber(row.fishing_bait_max) + " · ур." + formatNumber(row.fishing_level) + "\n" +
+    "   Улов: " + formatNumber(row.fish_count) + " рыб (" +
+      formatNumber(row.fish_species) + " видов)\n\n" +
+    "🏆 Достижения: " + formatNumber(row.achievements_count) + "/" +
+      formatNumber(row.achievements_total);
 
   await sendMessage(env.BOT_TOKEN, message.chat.id, profile);
+}
+
+async function handleTop(message, env) {
+  const result = await env.shop_db.prepare(
+    "SELECT display_name, username, balance FROM users " +
+    "ORDER BY balance DESC, work_count DESC, display_name COLLATE NOCASE ASC LIMIT 10",
+  ).all();
+
+  const players = result.results || [];
+  if (players.length === 0) {
+    await sendMessage(env.BOT_TOKEN, message.chat.id, "🏆 <b>ТОП ИГРОКОВ</b>\nПока игроков нет.");
+    return;
+  }
+
+  const lines = players.map((player, index) => {
+    const name = escapeHtml(player.display_name || "Игрок");
+    const username = player.username ? " (@" + escapeHtml(player.username) + ")" : "";
+    return (index + 1) + ". <b>" + name + "</b>" + username +
+      " — " + formatNumber(player.balance) + "🌀";
+  });
+
+  await sendMessage(
+    env.BOT_TOKEN,
+    message.chat.id,
+    "🏆 <b>ТОП ИГРОКОВ GAMEbro</b>\n\n" + lines.join("\n"),
+  );
+}
+
+async function handleDice(message, env) {
+  const first = randomInt(1, 6);
+  const second = randomInt(1, 6);
+
+  await sendMessage(
+    env.BOT_TOKEN,
+    message.chat.id,
+    "🎲 <b>БРОСОК КУБИКОВ</b>\n" +
+      "Первый кубик: <b>" + first + "</b>\n" +
+      "Второй кубик: <b>" + second + "</b>\n" +
+      "Сумма: <b>" + (first + second) + "</b>\n\n" +
+      "<i>Это бесплатная игра: без ставок и начисления валюты.</i>",
+  );
 }
 
 async function sendMessage(token, chatId, text) {
