@@ -222,7 +222,7 @@ async function handleUpdate(update, env) {
   const rawText = message.text.trim();
   const lowered = rawText.toLowerCase();
   const startCommand = lowered === "/start" || lowered.startsWith("/start ") || lowered.startsWith("/start@");
-  const descriptionText = lowered.startsWith("+описание ") ? rawText.slice(11).trim() : "";
+  const descriptionText = lowered.startsWith("+описание ") ? rawText.slice(10).trim() : "";
   const hasDescription = Boolean(descriptionText);
   const parts = rawText.split(/\s+/);
   const transferPrefix = parts[0]?.toLowerCase() === "передать" && parts[1]?.toLowerCase() === "очки";
@@ -602,20 +602,21 @@ async function handleTransfer(message,user,env,match) {
     return;
   }
 
-  const debit=await env.shop_db.prepare(
-    "UPDATE users SET balance=balance-?,transfer_count=transfer_count+1 WHERE telegram_id=? AND balance>=?",
-  ).bind(amount,String(user.id),amount).run();
-  if(Number(debit.meta?.changes||0)===0) {
+  const transfer=await env.shop_db.prepare(
+    "UPDATE users SET " +
+      "balance=CASE WHEN telegram_id=? THEN balance-? WHEN telegram_id=? THEN balance+? ELSE balance END, " +
+      "transfer_count=CASE WHEN telegram_id=? THEN transfer_count+1 ELSE transfer_count END " +
+    "WHERE telegram_id IN (?,?) " +
+      "AND EXISTS (SELECT 1 FROM users WHERE telegram_id=? AND balance>=?)",
+  ).bind(
+    String(user.id),amount,recipientId,amount,String(user.id),
+    String(user.id),recipientId,String(user.id),amount,
+  ).run();
+
+  if(Number(transfer.meta?.changes||0)!==2) {
     const sender=await env.shop_db.prepare("SELECT balance FROM users WHERE telegram_id=?").bind(String(user.id)).first();
-    await sendMessage(env.BOT_TOKEN,message.chat.id,"❌ Недостаточно очков. Баланс: <b>"+formatNumber(sender?.balance||0)+"🌀</b>.");
+    await sendMessage(env.BOT_TOKEN,message.chat.id,"❌ Недостаточно очков или получатель больше не найден. Баланс: <b>"+formatNumber(sender?.balance||0)+"🌀</b>.");
     return;
-  }
-  const credit=await env.shop_db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?")
-    .bind(amount,recipientId).run();
-  if(Number(credit.meta?.changes||0)===0) {
-    await env.shop_db.prepare("UPDATE users SET balance=balance+?,transfer_count=transfer_count-1 WHERE telegram_id=?")
-      .bind(amount,String(user.id)).run();
-    throw new Error("Transfer recipient update failed; sender was refunded.");
   }
 
   const sender=await env.shop_db.prepare("SELECT balance,transfer_count FROM users WHERE telegram_id=?")
