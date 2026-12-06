@@ -175,6 +175,7 @@ async function ensureSchema(db) {
       "display_name TEXT NOT NULL DEFAULT 'Игрок', " +
       "balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0), " +
       "gold REAL NOT NULL DEFAULT 0 CHECK (gold >= 0), " +
+      "gold_bits INTEGER NOT NULL DEFAULT 0 CHECK (gold_bits >= 0), " +
       "equipped_item TEXT NOT NULL DEFAULT '', " +
       "description TEXT NOT NULL DEFAULT '', " +
       "work_count INTEGER NOT NULL DEFAULT 0 CHECK (work_count >= 0), " +
@@ -190,6 +191,7 @@ async function ensureSchema(db) {
   const info = await db.prepare("PRAGMA table_info(users)").all();
   const existing = new Set((info.results || []).map((column) => column.name));
   const additions = [
+    ["gold_bits", "INTEGER NOT NULL DEFAULT 0"],
     ["equipped_item", "TEXT NOT NULL DEFAULT ''"],
     ["description", "TEXT NOT NULL DEFAULT ''"],
     ["transfer_count", "INTEGER NOT NULL DEFAULT 0"],
@@ -397,7 +399,7 @@ async function handleWork(message, user, env) {
 
 async function handleProfile(message, user, env) {
   const row = await env.shop_db.prepare(
-    "SELECT display_name, balance, gold, equipped_item, description, work_count, transfer_count, login_streak " +
+    "SELECT display_name, balance, gold, gold_bits, equipped_item, description, work_count, transfer_count, login_streak " +
     "FROM users WHERE telegram_id = ?",
   )
     .bind(String(user.id))
@@ -421,6 +423,7 @@ async function handleProfile(message, user, env) {
     role + "\n" +
     "💰 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>\n" +
     "💠 Голд: <b>" + formatGold(row.gold) + "</b>\n" +
+    "🪙 Кусочки голды: <b>" + formatNumber(row.gold_bits) + "</b>\n" +
     "🏅 Экипировано: " + equipped + "\n" +
     "🧰 Работ: <b>" + formatNumber(row.work_count) + "</b> | Передач: <b>" + formatNumber(row.transfer_count) + "</b>\n" +
     "🔥 Серия входов: <b>" + formatNumber(row.login_streak) + " дн.</b>\n" +
@@ -509,10 +512,10 @@ async function awardAchievement(env,userId,achievementId,chatId=null,checkMeta=t
     await env.shop_db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?")
       .bind(item.reward,String(userId)).run();
     rewardText="\n💰 +"+formatNumber(item.reward)+"🌀";
-  } else if(item.rewardType==="gold" && item.reward>0) {
-    await env.shop_db.prepare("UPDATE users SET gold=gold+? WHERE telegram_id=?")
+  } else if(item.rewardType==="gold_bits" && item.reward>0) {
+    await env.shop_db.prepare("UPDATE users SET gold_bits=gold_bits+? WHERE telegram_id=?")
       .bind(item.reward,String(userId)).run();
-    rewardText="\n💠 +"+formatNumber(item.reward)+" голд";
+    rewardText="\n🪙 +"+formatNumber(item.reward)+" кусочков голды";
   }
 
   const note="🏆 <b>Новое достижение!</b>\n\n"+item.emoji+" <b>"+escapeHtml(item.name)+"</b>\n"+
@@ -555,7 +558,7 @@ async function handleAchievements(message,env,onlyEarned) {
     for(const item of items) {
       const mark=earned.has(item.id)?"✅":"▫️";
       const reward=item.rewardType==="points"?" · +"+formatNumber(item.reward)+"🌀":
-        item.rewardType==="gold"?" · +"+formatNumber(item.reward)+" голд":"";
+        item.rewardType==="gold_bits"?" · +"+formatNumber(item.reward)+" кусочков голды":"";
       rows.push(mark+" "+item.emoji+" <b>"+escapeHtml(item.name)+"</b> — <i>"+escapeHtml(item.description)+"</i>"+reward);
     }
   }
