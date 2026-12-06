@@ -643,7 +643,7 @@ async function maybeGenerateDailyPromos(env) {
     const code = "GB" + local.date.replace(/-/g, "") + String(index + 1);
     await db.prepare(
       "INSERT OR REPLACE INTO promo_codes (code, reward_item, position, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
-    ).bind(code, reward.itemId, index + 1, expiresAt, now).run();
+    ).bind(code, reward, index + 1, expiresAt, now).run();
     dailyCodes.push({ code });
   }
 
