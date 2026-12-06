@@ -130,11 +130,11 @@ export async function handleStoreMessage(message, env) {
   await ensureStoreUser(env.shop_db, message.from);
 
   if (normalized === "магазин" || normalized === "/shop") {
-    await showPage(env, message.chat.id, userId, "shop");
+    await showPage(env, message.chat.id, userId, "shop", message.editMessageId);
     return true;
   }
   if (normalized === "инвентарь") {
-    await showPage(env, message.chat.id, userId, "inventory");
+    await showPage(env, message.chat.id, userId, "inventory", message.editMessageId);
     return true;
   }
   if (normalized === "снять перк" || normalized === "снять") {
