@@ -629,12 +629,12 @@ async function handleMainMenu(message,user,env) {
 function mainMenuKeyboard(userId) {
   const id = String(userId);
   const button = (label, action) => ({ text: label, callback_data: "gm:" + id + ":" + action });
-  return { inline_keyboard: [
+  return { reply_markup: { inline_keyboard: [
     [button("💼 Работа", "work"), button("👤 Профиль", "profile")],
     [button("🛒 Магазин", "shop"), button("🎒 Инвентарь", "inventory")],
     [button("⚔️ Дуэли", "duels"), button("🏆 Достижения", "achievements")],
     [button("📊 Топ игроков", "top"), button("❔ Помощь", "help")],
-  ] };
+  ] } };
 }
 
 async function handleMenuCallback(query,env) {
