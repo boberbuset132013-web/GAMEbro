@@ -1,9 +1,24 @@
 const DUEL_TTL_SECONDS = 5 * 60;
+const duelSchemaInitialization = new WeakMap();
 const DUEL_HP_MAX = 100;
 const DUEL_HEAL_AMOUNT = 35;
 const DUEL_HEALS_PER_PLAYER = 3;
 
 export async function ensureDuelSchema(db) {
+  let pending = duelSchemaInitialization.get(db);
+  if (!pending) {
+    pending = initializeDuelSchema(db);
+    duelSchemaInitialization.set(db, pending);
+  }
+  try {
+    await pending;
+  } catch (error) {
+    duelSchemaInitialization.delete(db);
+    throw error;
+  }
+}
+
+async function initializeDuelSchema(db) {
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS duel_invites (" +
       "invite_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, from_id TEXT NOT NULL, to_id TEXT NOT NULL, " +
