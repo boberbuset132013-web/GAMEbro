@@ -1,4 +1,6 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
+import { ensureStoreSchema, handleStoreCallback, handleStoreMessage, isStoreMessage } from "./store.js";
+import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 
 const BOT_VERSION = "1.0.0";
 const WORK_COOLDOWN_MS = 30 * 60 * 1000;
@@ -10,10 +12,15 @@ const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
   "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
-  "создатели", "мой id", "id",
+  "создатели", "мой id", "id", "магазин", "инвентарь", "снять перк",
+  "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
 ];
 
 export default {
+  async scheduled(event, env) {
+    await expireDuelSessions(env);
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
 
@@ -74,7 +81,7 @@ async function setupWebhook(request, env) {
   const webhookUrl = new URL("/telegram", request.url).toString();
   const webhookPayload = {
     url: webhookUrl,
-    allowed_updates: ["message"],
+    allowed_updates: ["message", "callback_query"],
     drop_pending_updates: false,
   };
 
@@ -215,9 +222,15 @@ async function ensureSchema(db) {
 
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_user_achievements_user ON user_achievements(telegram_id)").run();
+  await ensureStoreSchema(db);
+  await ensureDuelSchema(db);
 }
 
 async function handleUpdate(update, env) {
+  const callbackQuery = update?.callback_query;
+  if (callbackQuery && await handleDuelCallback(callbackQuery, env)) return;
+  if (callbackQuery && await handleStoreCallback(callbackQuery, env)) return;
+
   const message = update?.message;
   if (!message?.chat?.id || !message?.from?.id || typeof message.text !== "string") return;
 
@@ -233,7 +246,7 @@ async function handleUpdate(update, env) {
   const transferMatch = transferAmount ? [rawText, String(transferAmount), transferUsername] : null;
   const command = startCommand ? "start" : normalizeCommand(rawText);
 
-  if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix) return;
+  if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix && !isStoreMessage(rawText) && !isDuelMessage(rawText)) return;
   await ensureSchema(env.shop_db);
   await ensureUser(env.shop_db, message.from);
 
@@ -241,6 +254,8 @@ async function handleUpdate(update, env) {
   await checkDailyAchievements(env.shop_db, message.from.id, Number(daily?.login_streak || 0), message.chat.id, env);
   await checkBalanceAchievements(env.shop_db, message.from.id, message.chat.id, env);
 
+  if (await handleStoreMessage(message, env)) return;
+  if (await handleDuelMessage(message, env)) return;
   if (hasDescription) {
     await handleDescription(message, message.from, env, descriptionText);
     return;
@@ -324,13 +339,22 @@ async function ensureUser(db, user) {
 async function handleWork(message, user, env) {
   const db = env.shop_db;
   const now = Date.now();
+  const player = await db.prepare(
+    "SELECT equipped_item, vip_permanent, vip_until FROM users WHERE telegram_id = ?",
+  ).bind(String(user.id)).first();
+  const equippedPerk = String(player?.equipped_item || "");
+  const isVip = Number(player?.vip_permanent || 0) === 1 ||
+    Number(player?.vip_until || 0) > Math.floor(now / 1000);
+  let workCooldown = isVip ? 20 * 60 * 1000 : WORK_COOLDOWN_MS;
+  if (equippedPerk === "soda_hat") workCooldown = Math.floor(workCooldown / 2);
+  else if (equippedPerk === "lollipop") workCooldown = Math.max(60 * 1000, workCooldown - 8 * 60 * 1000);
 
   // Reserve the cooldown atomically so two simultaneous messages cannot pay twice.
   const reservation = await db.prepare(
     "UPDATE users SET last_work_at = ? WHERE telegram_id = ? " +
     "AND (last_work_at IS NULL OR last_work_at <= ?)",
   )
-    .bind(now, String(user.id), now - WORK_COOLDOWN_MS)
+    .bind(now, String(user.id), now - workCooldown)
     .run();
 
   if (Number(reservation.meta?.changes || 0) === 0) {
@@ -341,7 +365,7 @@ async function handleWork(message, user, env) {
       .first();
 
     const lastWorkAt = Number(row?.last_work_at || now);
-    const remaining = Math.max(1000, WORK_COOLDOWN_MS - (now - lastWorkAt));
+    const remaining = Math.max(1000, workCooldown - (now - lastWorkAt));
 
     await sendMessage(
       env.BOT_TOKEN,
@@ -359,17 +383,20 @@ async function handleWork(message, user, env) {
       message.chat.id,
       "❌ <b>НЕЗАЧЁТ!</b>\n" +
         "В этот раз работа не засчитана. Награда не начислена.\n" +
-        "⏳ Следующая попытка через <b>30 мин.</b>",
+        "⏳ Следующая попытка через <b>" + formatDuration(workCooldown) + "</b>.",
     );
     return;
   }
 
   const reward = randomInt(WORK_REWARD_MIN, WORK_REWARD_MAX);
   const bonus = WORK_BONUS;
+  const perkBonus = equippedPerk === "soda_hat" ? 300 : 0;
+  const multiplier = equippedPerk === "medallion" ? 1.18 : 1;
+  const totalReward = Math.round((reward + bonus + perkBonus) * multiplier);
   await db.prepare(
     "UPDATE users SET balance = balance + ?, work_count = work_count + 1 WHERE telegram_id = ?",
   )
-    .bind(reward + bonus, String(user.id))
+    .bind(totalReward, String(user.id))
     .run();
 
   const row = await db.prepare(
@@ -389,7 +416,8 @@ async function handleWork(message, user, env) {
     message.chat.id,
     "✅ <b>ЗАЧЁТ!</b> Через " + minutes + " мин " + seconds + " сек\n" +
       "💰 ВЫ заработали <b>" + formatNumber(reward) + "🌀</b>\n" +
-      "🌕 +" + formatNumber(bonus) + "🌀\n" +
+      "🌕 +" + formatNumber(bonus) + "🌀" + (perkBonus ? "\n🧢 Бонус шапки: +" + formatNumber(perkBonus) + "🌀" : "") +
+      (multiplier > 1 ? "\n🏅 Бонус медальона: +18%" : "") + "\n" +
       "📊 Итого: <b>" + formatNumber(row.balance) + "🌀</b>",
   );
 
@@ -399,7 +427,8 @@ async function handleWork(message, user, env) {
 
 async function handleProfile(message, user, env) {
   const row = await env.shop_db.prepare(
-    "SELECT display_name, balance, gold, gold_bits, equipped_item, description, work_count, transfer_count, login_streak " +
+    "SELECT display_name, balance, gold, gold_bits, equipped_item, description, work_count, transfer_count, login_streak, " +
+    "vip_permanent, vip_until, blue_check, backpack_until " +
     "FROM users WHERE telegram_id = ?",
   )
     .bind(String(user.id))
@@ -424,6 +453,8 @@ async function handleProfile(message, user, env) {
     "💰 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>\n" +
     "💠 Голд: <b>" + formatGold(row.gold) + "</b>\n" +
     "🪙 Кусочки голды: <b>" + formatNumber(row.gold_bits) + "</b>\n" +
+    "👑 VIP: <b>" + (Number(row.vip_permanent || 0) === 1 ? "навсегда" : Number(row.vip_until || 0) > Math.floor(Date.now() / 1000) ? "активен" : "нет") + "</b>\n" +
+    "☑️ Синяя галочка: <b>" + (Number(row.blue_check || 0) === 1 ? "есть" : "нет") + "</b>\n" +
     "🏅 Экипировано: " + equipped + "\n" +
     "🧰 Работ: <b>" + formatNumber(row.work_count) + "</b> | Передач: <b>" + formatNumber(row.transfer_count) + "</b>\n" +
     "🔥 Серия входов: <b>" + formatNumber(row.login_streak) + " дн.</b>\n" +
@@ -585,7 +616,14 @@ async function handleStart(message,user,env) {
 
 async function handleHelp(message,env) {
   const text="🎮 <b>КОМАНДЫ GAMEbro 1.0.0</b>\n\n"+
-    "💼 <code>работать</code> — награда раз в 30 минут\n"+
+    "💼 <code>работать</code> — награда и бонусы\n"+
+    "🛒 <code>магазин</code> — открыть магазин\n"+
+    "🎒 <code>инвентарь</code> — список предметов\n"+
+    "🧩 <code>использовать предмет N</code> — применить предмет\n"+
+    "↩️ <code>снять перк</code> — снять экипированный перк\n"+
+    "⚔️ <code>дуэль на мечах</code> — дуэль с ботом в личке или вызов игрока ответом\n"+
+    "📊 <code>дуэль стата</code> — личная статистика дуэлей\n"+
+    "🏆 <code>топ дуэлей</code> — рейтинг чата по победам\n"+
     "👤 <code>профиль</code> — посмотреть профиль\n"+
     "📝 <code>+описание текст</code> — изменить описание\n"+
     "🎁 <code>передать очки 100</code> — передать очки ответом на сообщение\n"+
