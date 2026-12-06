@@ -110,6 +110,25 @@ export async function handleDuelMessage(message, env) {
   return true;
 }
 
+export async function expireDuelSessions(env) {
+  if (!env?.shop_db || !env?.BOT_TOKEN) return;
+  await ensureDuelSchema(env.shop_db);
+  const now = Math.floor(Date.now() / 1000);
+  const expired = await env.shop_db.prepare(
+    "SELECT * FROM duel_sessions WHERE status = 'active' AND expires_at <= ? ORDER BY expires_at LIMIT 100",
+  ).bind(now).all();
+  for (const session of expired.results || []) {
+    try {
+      await finishTimeout(env, session, parseState(session.state_json));
+    } catch (error) {
+      console.error("Duel timeout processing failed:", error?.message || "Unknown error");
+    }
+  }
+  await env.shop_db.prepare(
+    "UPDATE duel_invites SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?",
+  ).bind(now).run();
+}
+
 export async function handleDuelCallback(query, env) {
   const data = String(query?.data || "");
   if (!data.startsWith("di:") && !data.startsWith("gd:")) return false;
