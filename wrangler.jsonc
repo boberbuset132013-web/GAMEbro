@@ -10,5 +10,10 @@
       "binding": "shop_db",
       "database_name": "shop-db"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  }
 }
