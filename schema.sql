@@ -6,8 +6,6 @@ CREATE TABLE IF NOT EXISTS users (
   gold REAL NOT NULL DEFAULT 0 CHECK (gold >= 0),
   equipped_item TEXT NOT NULL DEFAULT '',
   description TEXT NOT NULL DEFAULT '',
-  achievements_count INTEGER NOT NULL DEFAULT 0,
-  achievements_total INTEGER NOT NULL DEFAULT 157,
   work_count INTEGER NOT NULL DEFAULT 0 CHECK (work_count >= 0),
   last_work_at INTEGER,
   roulette_available_at INTEGER,
