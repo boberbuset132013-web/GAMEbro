@@ -1,6 +1,6 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
 import { ensureStoreSchema, handleStoreCallback, handleStoreMessage, isStoreMessage } from "./store.js";
-import { ensureDuelSchema, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
+import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 
 const BOT_VERSION = "1.0.0";
 const WORK_COOLDOWN_MS = 30 * 60 * 1000;
@@ -17,6 +17,10 @@ const COMMANDS = [
 ];
 
 export default {
+  async scheduled(event, env) {
+    await expireDuelSessions(env);
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
 
