@@ -10,6 +10,7 @@ test("main menu contains navigation, promo entry and daily promo sections", () =
     "🎒 Инвентарь",
     "🏆 Достижения",
     "📊 Топ игроков",
+    "⚔️ Дуэли",
     "❔ Помощь",
     "🎫 Ввести промокод",
     "🎁 Промокоды дня",
@@ -21,13 +22,14 @@ test("main menu creates valid Telegram callback payloads for the owner", () => {
   const markup = mainMenuKeyboard(123456789);
   const rows = markup.reply_markup.inline_keyboard;
   const buttons = rows.flat();
-  assert.equal(buttons.length, 8);
-  assert.deepEqual(rows.map((row) => row.length), [2, 2, 2, 2]);
+  assert.equal(buttons.length, 9);
+  assert.deepEqual(rows.map((row) => row.length), [2, 2, 2, 2, 1]);
   for (const button of buttons) {
     assert.ok(button.callback_data.startsWith("gm:123456789:"));
     assert.ok(button.callback_data.length <= 64);
   }
-  assert.equal(buttons.some((button) => /work|duel/i.test(button.callback_data)), false);
+  assert.equal(buttons.some((button) => /work/i.test(button.callback_data)), false);
+  assert.equal(buttons.some((button) => button.callback_data.endsWith(":duels")), true);
 });
 
 test("main menu rejects missing or malformed Telegram user IDs", () => {
