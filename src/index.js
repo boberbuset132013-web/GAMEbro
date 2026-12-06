@@ -11,7 +11,7 @@ const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
   "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
-  "создатели", "мой id", "id",
+  "создатели", "мой id", "id", "магазин", "инвентарь", "снять перк",
 ];
 
 export default {
@@ -374,7 +374,7 @@ async function handleWork(message, user, env) {
       message.chat.id,
       "❌ <b>НЕЗАЧЁТ!</b>\n" +
         "В этот раз работа не засчитана. Награда не начислена.\n" +
-        "⏳ Следующая попытка через <b>30 мин.</b>",
+        "⏳ Следующая попытка через <b>" + formatDuration(workCooldown) + "</b>.",
     );
     return;
   }
@@ -418,7 +418,8 @@ async function handleWork(message, user, env) {
 
 async function handleProfile(message, user, env) {
   const row = await env.shop_db.prepare(
-    "SELECT display_name, balance, gold, gold_bits, equipped_item, description, work_count, transfer_count, login_streak " +
+    "SELECT display_name, balance, gold, gold_bits, equipped_item, description, work_count, transfer_count, login_streak, " +
+    "vip_permanent, vip_until, blue_check, backpack_until " +
     "FROM users WHERE telegram_id = ?",
   )
     .bind(String(user.id))
