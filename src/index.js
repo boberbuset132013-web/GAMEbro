@@ -10,9 +10,9 @@ let lastWebhookRepairAt = 0;
 const WORK_COOLDOWN_MS = 30 * 60 * 1000;
 const WORK_REWARD_MIN = 300;
 const WORK_REWARD_MAX = 400;
-const WORK_BONUS = 500;
 const PROMO_SESSION_SECONDS = 5 * 60;
 const DAILY_PROMO_HOUR = 9;
+const schemaInitialization = new WeakMap();
 const DAILY_PROMO_REWARDS = ["bear", "coffee", "tea", "chocolate", "lemonade"];
 const CHAT_AI_MODELS = [{"id":"@cf/deepseek-ai/deepseek-v4.1-flash-1017","label":"DeepSeek V4.1 Flash"},{"id":"@cf/zai-org/glm-5.3","label":"GLM 5.3"},{"id":"@cf/google/gemma-4-26b-a4b-it","label":"Gemma 4 26B"},{"id":"@cf/qwen/qwen3.8-27b","label":"Qwen 3.8 27B"},{"id":"@cf/meta/llama-3.3-70b-instruct-fp8-fast","label":"Llama 3.3 70B"},{"id":"@cf/meta/llama-4-scout-17b-16e-instruct","label":"Llama 4 Scout"}];
 const DEFAULT_CHAT_AI_MODEL = CHAT_AI_MODELS[0].id;
@@ -45,6 +45,7 @@ const COMMANDS = [
   "создатели", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
   "настройка бота", "включить ии", "выключить ии",
+  "ai_settings", "ai_on", "ai_off",
 ];
 
 export default {
@@ -95,7 +96,8 @@ export default {
     }
 
     try {
-      await ensureWebhookSubscriptions(env, url.origin);
+      // Webhook settings are checked by /health or repaired explicitly.
+      // Avoid a getWebhookInfo network request before every Telegram update.
       await handleUpdate(update, env);
       return new Response("OK");
     } catch (error) {
@@ -339,6 +341,20 @@ async function getWebhookDiagnostics(env, workerOrigin) {
 }
 
 async function ensureSchema(db) {
+  let pending = schemaInitialization.get(db);
+  if (!pending) {
+    pending = initializeSchema(db);
+    schemaInitialization.set(db, pending);
+  }
+  try {
+    await pending;
+  } catch (error) {
+    schemaInitialization.delete(db);
+    throw error;
+  }
+}
+
+async function initializeSchema(db) {
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS users (" +
       "telegram_id TEXT PRIMARY KEY, " +
@@ -468,11 +484,13 @@ async function handleUpdate(update, env) {
     : "";
 
   const promoInputCandidate = /^[A-Za-z0-9]{8,20}$/.test(rawText) || lowered === "отмена";
-  const aiSettingsCommand = command === "настройка бота";
-  const aiEnableCommand = command === "включить ии";
-  const aiDisableCommand = command === "выключить ии";
+  const aiSettingsCommand = command === "настройка бота" || command === "ai_settings";
+  const aiEnableCommand = command === "включить ии" || command === "ai_on";
+  const aiDisableCommand = command === "выключить ии" || command === "ai_off";
   const aiAddressed = message.chat.type !== "private" &&
-    (/^бот(?:[\s,:!?-]+|$)/i.test(rawText) || Boolean(message.reply_to_message?.from?.is_bot));
+    (/^бот(?:[\s,:!?-]+|$)/i.test(rawText) ||
+     /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
+     Boolean(message.reply_to_message?.from?.is_bot));
   if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate &&
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed) return;
@@ -503,15 +521,6 @@ async function handleUpdate(update, env) {
 
   const daily = await trackDailyLogin(env.shop_db, message.from.id);
   await checkDailyAchievements(env.shop_db, message.from.id, Number(daily?.login_streak || 0), message.chat.id, env);
-  await checkBalanceAchievements(env.shop_db, message.from.id, message.chat.id, env);
-
-  if (["group", "supergroup"].includes(message.chat.type) && requiresPrivateChat(command, rawText, startCommand)) {
-    const linked = await isGroupUserLinked(env.shop_db, message.chat.id, message.from.id);
-    if (!linked) {
-      await sendGroupPrivatePrompt(message, env, command, rawText);
-      return;
-    }
-  }
 
   if (command === "промокод") {
     await startPromoSession(message, message.from, env);
@@ -1381,7 +1390,10 @@ async function handleGroupAIMessage(message, env, rawText) {
     await sendMessage(env.BOT_TOKEN, message.chat.id, "Эта модель ИИ недоступна");
     return;
   }
-  const promptText = rawText.replace(/^бот(?:[\s,:!?-]+|$)/i, "").trim() ||
+  const promptText = rawText
+    .replace(/^бот(?:[\s,:!?-]+|$)/i, "")
+    .replace(/^\/ai(?:@\w+)?(?:\s+|$)/i, "")
+    .trim() ||
     (message.reply_to_message?.from?.is_bot ? rawText : "");
   if (!promptText) return;
   try {
