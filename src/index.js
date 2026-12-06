@@ -597,18 +597,11 @@ function normalizeCommand(raw) {
 async function ensureUser(db, user) {
   const displayName =
     [user.first_name, user.last_name].filter(Boolean).join(" ").slice(0, 100) || "Игрок";
-
   await db.prepare(
-    "INSERT OR IGNORE INTO users (telegram_id, username, display_name, balance, gold, work_count) VALUES (?, ?, ?, 0, 0, 0)",
-  )
-    .bind(String(user.id), user.username || null, displayName)
-    .run();
-
-  await db.prepare(
-    "UPDATE users SET username = ?, display_name = ? WHERE telegram_id = ?",
-  )
-    .bind(user.username || null, displayName, String(user.id))
-    .run();
+    "INSERT INTO users (telegram_id, username, display_name, balance, gold, work_count) " +
+    "VALUES (?, ?, ?, 0, 0, 0) " +
+    "ON CONFLICT(telegram_id) DO UPDATE SET username = excluded.username, display_name = excluded.display_name",
+  ).bind(String(user.id), user.username || null, displayName).run();
 }
 
 async function handleWork(message, user, env) {
@@ -915,14 +908,12 @@ async function handleDailyPromoList(message, env) {
 }
 
 async function trackDailyLogin(db, userId) {
-  await db.prepare(
+  return await db.prepare(
     "UPDATE users SET login_streak = CASE " +
       "WHEN last_seen_day = date('now') THEN login_streak " +
       "WHEN last_seen_day = date('now', '-1 day') THEN login_streak + 1 ELSE 1 END, " +
-      "last_seen_day = date('now') WHERE telegram_id = ?",
-  ).bind(String(userId)).run();
-  return await db.prepare("SELECT login_streak FROM users WHERE telegram_id = ?")
-    .bind(String(userId)).first();
+      "last_seen_day = date('now') WHERE telegram_id = ? RETURNING login_streak",
+  ).bind(String(userId)).first();
 }
 
 async function checkDailyAchievements(db, userId, streak, chatId, env) {
