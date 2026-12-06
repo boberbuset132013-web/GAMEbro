@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS users (
+  telegram_id TEXT PRIMARY KEY,
+  username TEXT,
+  display_name TEXT NOT NULL DEFAULT 'Игрок',
+  balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+  gold REAL NOT NULL DEFAULT 0 CHECK (gold >= 0),
+  description TEXT NOT NULL DEFAULT '',
+  work_count INTEGER NOT NULL DEFAULT 0 CHECK (work_count >= 0),
+  last_work_at INTEGER,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC);
