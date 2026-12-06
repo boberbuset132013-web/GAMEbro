@@ -8,7 +8,7 @@ const GOLD_PRODUCTS = {
   vip: { title: "VIP", price: 1200, permanent: true },
   blue_check: { title: "Синяя галочка", price: 5000 },
   diamond: { title: "Алмаз", price: 35, item: true },
-  rubber_band: { title: "Резинка", price: 30, item: true },
+  rubber_band: { title: "Резинка", price: 30, item: true, available: false },
   backpack: { title: "Рюкзак", price: 20, item: true },
   medallion: { title: "Медальон", price: 15, item: true, perk: true },
   lollipop: { title: "Леденец", price: 25, item: true, perk: true },
@@ -20,7 +20,7 @@ const CATALOG = {
   diamond: { emoji: "💎", title: "Алмаз", description: "VIP на 1 день" },
   rubber_band: { emoji: "🩹", title: "Резинка", description: "3 дня защиты от негативных эффектов (эффекты старых режимов пока не подключены)" },
   backpack: { emoji: "🎒", title: "Рюкзак", description: "+7 слотов на 3 дня" },
-  medallion: { emoji: "🏅", title: "Медальон", description: "+18% к наградам" },
+  medallion: { emoji: "🏅", title: "Медальон", description: "+18% к награде за работу" },
   lollipop: { emoji: "🍭", title: "Леденец", description: "−8 минут к перезарядке работы" },
   soda_hat: { emoji: "🧢", title: "Шапка", description: "Работа доступна в 2 раза быстрее и +300 к награде" },
   chef_hat: { emoji: "👨‍🍳", title: "Повар", description: "Съедобные предметы активируют бонус повара; применение еды пока ожидает каталог предметов" },
@@ -180,17 +180,17 @@ async function showPage(env, chatId, userId, page, messageId = null) {
   if (page === "limits") {
     text = "💰 <b>ЛИМИТКИ</b>\n\n" +
       "💎 Алмаз — 3,5 голды\nVIP на 1 день\n\n" +
-      "🩹 Резинка — 3,0 голды\nЗащита от негативных эффектов на 3 дня\n\n" +
+      "🩹 Резинка — временно отключена\nЕё действие было связано с удалёнными режимами.\n\n" +
       "🎒 Рюкзак — 2,0 голды\n+7 слотов на 3 дня\n\n" +
       "Покупки добавляются в инвентарь.";
     keyboard = [
-      [btn("💎 Алмаз (3,5)", buyData(userId, "diamond")), btn("🩹 Резинка (3,0)", buyData(userId, "rubber_band"))],
+      [btn("💎 Алмаз (3,5)", buyData(userId, "diamond"))],
       [btn("🎒 Рюкзак (2,0)", buyData(userId, "backpack"))],
       [btn("⬅️ Магазин", pageData(userId, "shop")), btn("🎒 Инвентарь", pageData(userId, "inventory"))],
     ];
   } else if (page === "perks") {
     text = "🏅 <b>ПЕРКИ</b>\n\n" +
-      "🏅 Медальон — 1,5 голды\n+18% к наградам\n\n" +
+      "🏅 Медальон — 1,5 голды\n+18% к награде за работу\n\n" +
       "🍭 Леденец — 2,5 голды\n−8 минут к перезарядке работы\n\n" +
       "🧢 Шапка — 3,8 голды\nРабота в 2 раза быстрее и +300 к награде\n\n" +
       "👨‍🍳 Повар — 3,2 голды\nБонус за использование еды (ожидает восстановления каталога предметов).\n\n" +
@@ -296,6 +296,7 @@ async function buyProduct(db, userId, sku) {
 
   const product = GOLD_PRODUCTS[sku];
   if (!product) return { ok: false, message: "Товар не найден.", page: "shop" };
+  if (product.available === false) return { ok: false, message: "Этот предмет временно отключён.", page: "limits" };
 
   const user = await getStoreUser(db, userId);
   if (sku === "vip" && Number(user.vip_permanent || 0) === 1) {
