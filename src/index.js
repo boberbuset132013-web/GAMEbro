@@ -29,6 +29,7 @@ const GROUP_START_ACTIONS = Object.freeze({
   my_achievements: { command: "мои ачивки", purpose: "посмотреть полученные достижения" },
   top: { command: "топ", purpose: "посмотреть рейтинг игроков" },
   duel: { command: "дуэль", purpose: "вызвать игрока на дуэль", note: "Отправь команду ответом на сообщение игрока." },
+  duel_bot: { command: "дуэль на мечах", purpose: "сразиться с ботом", location: "в личном чате с GAMEbro" },
   transfer: { command: "передать очки 100", purpose: "передать очки игроку", note: "Ответь на сообщение игрока или укажи его @username." },
   description: { command: "+описание текст", purpose: "изменить описание профиля" },
   item: { command: "использовать предмет N", purpose: "использовать предмет из инвентаря" },
@@ -1035,7 +1036,8 @@ async function handleStart(message,user,env,startPayload = "") {
       escapeHtml([user.first_name,user.last_name].filter(Boolean).join(" ") || "Игрок") + "</a>";
     const userTag = user.username ? " (@" + escapeHtml(user.username) + ")" : "";
     const action = GROUP_START_ACTIONS[groupLink.actionCode] || GROUP_START_ACTIONS.general;
-    const instruction = "Чтобы " + escapeHtml(action.purpose) + ", напиши в этой группе <code>" +
+    const location = action.location || "в этой группе";
+    const instruction = "Чтобы " + escapeHtml(action.purpose) + ", напиши " + escapeHtml(location) + " <code>" +
       escapeHtml(action.command) + "</code>." + (action.note ? "\n" + escapeHtml(action.note) : "");
     await sendMessage(env.BOT_TOKEN,groupLink.chatId,
       "✅ <b>Личный доступ GAMEbro подключён!</b>\n\n" +
@@ -1072,6 +1074,7 @@ function getGroupStartActionCode(command,rawText) {
   if (/^использовать предмет(?:\s+\d+)?$/.test(text)) return "item";
   if (command === "снять перк" || command === "снять") return "remove_perk";
   if (command.startsWith("мои ")) return "my_achievements";
+  if (command === "дуэль на мечах") return "duel_bot";
   if (command.startsWith("дуэль")) return "duel";
   const codes = {
     меню: "menu", работать: "work", фарма: "work",
@@ -1106,11 +1109,14 @@ async function sendGroupPrivatePrompt(message,env,command,rawText) {
   const actionCode = getGroupStartActionCode(command,rawText);
   const action = GROUP_START_ACTIONS[actionCode] || GROUP_START_ACTIONS.general;
   const playerName = [message.from.first_name,message.from.last_name].filter(Boolean).join(" ") || "Игрок";
+  const afterStart = action.location
+    ? "После нажатия Start напиши " + escapeHtml(action.location) + " <code>" + escapeHtml(action.command) + "</code>."
+    : "После этого вернись сюда: бот подтвердит подключение и ты сможешь продолжить прямо в этой группе.";
   const text = "📩 <b>" + escapeHtml(playerName) + ", сначала подключи GAMEbro!</b>\n\n" +
     "Ты впервые используешь игровые команды в этой группе. Открой личный чат с ботом и нажми <b>Start</b>.\n" +
-    "После этого вернись сюда: бот подтвердит подключение и ты сможешь продолжить прямо в этой группе.\n\n" +
-    "Твой запрос: <b>" + escapeHtml(action.purpose) + "</b>. После подключения напиши <code>" +
-    escapeHtml(action.command) + "</code>." + (action.note ? "\n" + escapeHtml(action.note) : "");
+    afterStart + "\n\n" +
+    "Твой запрос: <b>" + escapeHtml(action.purpose) + "</b>. " + (action.location ? "Команда: " : "После подключения напиши ") +
+    "<code>" + escapeHtml(action.command) + "</code>." + (action.note ? "\n" + escapeHtml(action.note) : "");
 
   const extra = botUsername ? {
     reply_markup: { inline_keyboard: [[{
@@ -1442,6 +1448,7 @@ async function handleMenuCallback(query,env) {
       !await isGroupUserLinked(env.shop_db,message.chat.id,query.from.id)) {
     const groupCommand = action === "promo" ? "промокод"
       : action === "daily_promos" ? "промокоды дня"
+      : action === "duel_bot" ? "дуэль на мечах"
       : action === "duels" || action.startsWith("duel_") ? "дуэль"
       : action === "home" ? "меню" : action;
     await sendGroupPrivatePrompt(
@@ -1496,7 +1503,13 @@ async function handleMenuCallback(query,env) {
         break;
       case "duel_bot":
         if (message.chat.type !== "private") {
-          await sendGroupPrivatePrompt({ chat: message.chat, from: query.from, editMessageId: message.message_id },env,"дуэль на мечах","дуэль на мечах");
+          const botUsername = await getBotUsername(env);
+          await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.message_id,
+            "🤖 <b>Дуэль с ботом</b>\n\nЭта дуэль проходит в личном чате. Открой его и напиши <code>дуэль на мечах</code>.",
+            { reply_markup:{ inline_keyboard:[
+              [{ text:"📩 Открыть личный чат с GAMEbro",url:"https://t.me/"+botUsername }],
+              [{ text:"⬅️ Арена дуэлей",callback_data:"gm:"+query.from.id+":duels" }],
+            ] } });
         } else {
           fakeMessage.text = "дуэль на мечах";
           await handleDuelMessage(fakeMessage,env);
