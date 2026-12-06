@@ -117,14 +117,6 @@ export async function handleStoreMessage(message, env) {
   const normalized = text.toLowerCase();
   if (!isStoreMessage(text)) return false;
 
-  if (message.chat?.type !== "private") {
-    await sendTelegram(env.BOT_TOKEN, "sendMessage", {
-      chat_id: message.chat.id,
-      text: "🛒 Магазин и инвентарь доступны в личных сообщениях с ботом.",
-    });
-    return true;
-  }
-
   await ensureStoreSchema(env.shop_db);
   const userId = String(message.from.id);
   await ensureStoreUser(env.shop_db, message.from);
@@ -168,8 +160,8 @@ export async function handleStoreCallback(query, env) {
     return true;
   }
   const chat = query.message?.chat;
-  if (!chat?.id || chat.type !== "private") {
-    await answerCallback(env.BOT_TOKEN, query.id, "Магазин и инвентарь доступны только в личном чате с ботом.", true);
+  if (!chat?.id) {
+    await answerCallback(env.BOT_TOKEN, query.id, "Не удалось определить чат меню.", true);
     return true;
   }
 
