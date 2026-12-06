@@ -328,7 +328,7 @@ async function handleUpdate(update, env) {
     ? (rawText.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]+))?/i)?.[1] || "")
     : "";
 
-  const promoInputCandidate = /^GB[A-Z0-9]{8,20}$/i.test(rawText) || lowered === "отмена";
+  const promoInputCandidate = /^[A-Za-z0-9]{8,20}$/.test(rawText) || lowered === "отмена";
   if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate) return;
   await ensureSchema(env.shop_db);
@@ -609,8 +609,8 @@ async function handlePromoSessionInput(message, user, env) {
     return true;
   }
 
-  const code = String(message.text || "").trim().toUpperCase();
-  if (!/^GB[A-Z0-9]{8,20}$/.test(code)) {
+  const code = String(message.text || "").trim();
+  if (!/^[A-Za-z0-9]{8,20}$/.test(code)) {
     await sendMessage(env.BOT_TOKEN, message.chat.id, "Формат кода неверный. Проверь код из сообщения о ежедневных промокодах или напиши «отмена».");
     return true;
   }
@@ -670,7 +670,7 @@ async function maybeGenerateDailyPromos(env) {
   const dailyCodes = [];
   for (let index = 0; index < DAILY_PROMO_REWARDS.length; index += 1) {
     const reward = DAILY_PROMO_REWARDS[index];
-    const code = "GB" + local.date.replace(/-/g, "") + String(index + 1);
+    const code = randomPromoCode(12);
     await db.prepare(
       "INSERT OR REPLACE INTO promo_codes (code, reward_item, position, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
     ).bind(code, reward, index + 1, expiresAt, now).run();
@@ -1272,6 +1272,22 @@ async function sendMessage(token, chatId, text, extra = {}) {
   if (!response.ok || result?.ok !== true) {
     throw new Error("Telegram sendMessage failed: " + (result?.description || response.status));
   }
+}
+
+function randomPromoCode(length = 12) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const limit = 256 - (256 % alphabet.length);
+  let code = "";
+  const bytes = new Uint8Array(Math.max(32, length * 2));
+  while (code.length < length) {
+    crypto.getRandomValues(bytes);
+    for (const byte of bytes) {
+      if (byte >= limit) continue;
+      code += alphabet[byte % alphabet.length];
+      if (code.length === length) break;
+    }
+  }
+  return code;
 }
 
 function randomInt(min, max) {
