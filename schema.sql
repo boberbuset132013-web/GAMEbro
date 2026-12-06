@@ -24,3 +24,29 @@ CREATE TABLE IF NOT EXISTS user_achievements (
 
 CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC);
 CREATE INDEX IF NOT EXISTS idx_user_achievements_user ON user_achievements(telegram_id);
+
+ALTER TABLE users ADD COLUMN vip_permanent INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN vip_until INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN blue_check INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN backpack_until INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN rubber_band_until INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS inventory (
+  telegram_id TEXT NOT NULL,
+  slot INTEGER NOT NULL,
+  item_id TEXT NOT NULL,
+  uses_left INTEGER,
+  expires_at INTEGER,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (telegram_id, slot)
+);
+
+CREATE TABLE IF NOT EXISTS user_perks (
+  telegram_id TEXT NOT NULL,
+  perk_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (telegram_id, perk_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory(telegram_id, slot);
+CREATE INDEX IF NOT EXISTS idx_user_perks_user ON user_perks(telegram_id);
