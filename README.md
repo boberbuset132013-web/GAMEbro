@@ -35,6 +35,17 @@ Workers Builds должны использовать:
 
 После того как база `shop-db` доступна в Cloudflare D1, открой её Console и выполни содержимое `schema.sql`. Это создаст таблицу `users`.
 
+## Установка Telegram webhook через Cloudflare
+
+Прямые запросы с компьютера к api.telegram.org не нужны. Worker сам вызывает Telegram API со своей стороны.
+
+1. В Cloudflare Worker mybot → Settings → Variables and Secrets добавь Secret с именем WEBHOOK_SETUP_KEY и придумай длинное случайное значение.
+2. Убедись, что Secret BOT_TOKEN уже существует в Worker.
+3. После публикации нового кода отправь POST-запрос только на адрес Worker: /admin/setup-webhook. Передай WEBHOOK_SETUP_KEY в заголовке X-Setup-Key.
+4. Worker сам вызовет Telegram setWebhook и getWebhookInfo и вернёт статус установки.
+
+Не публикуй WEBHOOK_SETUP_KEY или BOT_TOKEN. После успешной установки WEBHOOK_SETUP_KEY можно удалить из Secrets и убрать маршрут настройки отдельным коммитом.
+
 ## Telegram webhook
 
 После успешной публикации установи webhook на:
