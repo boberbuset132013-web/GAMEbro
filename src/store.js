@@ -177,7 +177,21 @@ async function showPage(env, chatId, userId, page, messageId = null) {
   let text = "";
   let keyboard = [];
 
-  if (page === "limits") {
+  if (page === "archive") {
+    text = "📦 <b>АРХИВНЫЕ НАБОРЫ И ЯЩИКИ</b>\n\n" +
+      "В старом TXT сохранились названия и цены, но сами списки предметов и их свойства были вынесены в отдельный файл <code>items.py</code>, которого сейчас нет в репозитории.\n\n" +
+      "🎁 Малый подарок — 590🌀\n" +
+      "🎁 Большой подарок — 3 000🌀\n" +
+      "🧱 Железный ящик — 1 500🌀\n" +
+      "🥤 Короб напитков — 2 500🌀\n" +
+      "🍽️ Комплект еды Диментора — 3 500🌀\n" +
+      "📦 Таинственный бокс — 8 000🌀\n\n" +
+      "Покупки пока отключены: я не буду списывать очки за набор с неизвестным содержимым. После восстановления исходного каталога можно будет добавить наборы с заранее указанным составом.";
+    keyboard = [
+      [btn("⬅️ Магазин", pageData(userId, "shop")), btn("🎒 Инвентарь", pageData(userId, "inventory"))],
+      [btn("📋 Главное меню", "gm:" + userId + ":home")],
+    ];
+  } else if (page === "limits") {
     text = "💰 <b>ЛИМИТКИ</b>\n\n" +
       "💎 Алмаз — 3,5 голды\nVIP на 1 день\n\n" +
       "🩹 Резинка — временно отключена\nЕё действие было связано с удалёнными режимами.\n\n" +
@@ -262,6 +276,7 @@ async function showPage(env, chatId, userId, page, messageId = null) {
       [btn("☑️ Синяя галочка (500 голды)", buyData(userId, "blue_check"))],
       [btn("💰 Лимитки", pageData(userId, "limits")), btn("🏅 Перки", pageData(userId, "perks"))],
       [btn("🎒 Инвентарь", pageData(userId, "inventory"))],
+      [btn("📦 Архивные наборы и ящики", pageData(userId, "archive"))],
       [btn("📋 Главное меню", "gm:" + userId + ":home")],
     ];
   }
@@ -500,6 +515,62 @@ function itemLabel(itemId) {
   const item = CATALOG[itemId];
   if (item) return item.emoji + " " + item.title;
   return "📦 " + String(itemId).replace(/_/g, " ");
+}
+
+export async function redeemPromoReward(db, userId, code, now = Math.floor(Date.now() / 1000)) {
+  const normalized = String(code || "").trim().toUpperCase();
+  const promo = await db.prepare(
+    "SELECT reward_item, expires_at FROM promo_codes WHERE code = ?",
+  ).bind(normalized).first();
+
+  if (!promo) return { ok: false, reason: "not_found", message: "Промокод не найден." };
+  if (Number(promo.expires_at || 0) <= now) {
+    return { ok: false, reason: "expired", message: "Срок действия промокода истёк." };
+  }
+
+  const itemId = String(promo.reward_item || "");
+  if (!CATALOG[itemId]) {
+    return { ok: false, reason: "invalid_reward", message: "Награда этого промокода временно недоступна." };
+  }
+
+  const alreadyUsed = await db.prepare(
+    "SELECT 1 AS yes FROM promo_redemptions WHERE code = ? AND telegram_id = ?",
+  ).bind(normalized, userId).first();
+  if (alreadyUsed) {
+    return { ok: false, reason: "already_used", message: "Ты уже активировал этот промокод." };
+  }
+
+  const slot = await firstFreeSlot(db, userId);
+  if (!slot) {
+    return { ok: false, reason: "inventory_full", message: "Инвентарь заполнен. Освободи слот и попробуй ещё раз." };
+  }
+
+  const inserted = await db.prepare(
+    "INSERT OR IGNORE INTO promo_redemptions (code, telegram_id, redeemed_at) " +
+    "SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM promo_codes WHERE code = ? AND expires_at > ?)",
+  ).bind(normalized, userId, now, normalized, now).run();
+
+  if (Number(inserted.meta?.changes || 0) === 0) {
+    const used = await db.prepare(
+      "SELECT 1 AS yes FROM promo_redemptions WHERE code = ? AND telegram_id = ?",
+    ).bind(normalized, userId).first();
+    return used
+      ? { ok: false, reason: "already_used", message: "Ты уже активировал этот промокод." }
+      : { ok: false, reason: "expired", message: "Срок действия промокода истёк." };
+  }
+
+  try {
+    await db.prepare(
+      "INSERT INTO inventory (telegram_id, slot, item_id) VALUES (?, ?, ?)",
+    ).bind(userId, slot, itemId).run();
+  } catch (error) {
+    await db.prepare(
+      "DELETE FROM promo_redemptions WHERE code = ? AND telegram_id = ?",
+    ).bind(normalized, userId).run();
+    throw error;
+  }
+
+  return { ok: true, item: itemLabel(itemId), slot };
 }
 
 function btn(text, callback_data) {

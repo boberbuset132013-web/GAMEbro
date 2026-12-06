@@ -1,7 +1,7 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
-import { ensureStoreSchema, handleStoreCallback, handleStoreMessage, isStoreMessage } from "./store.js";
+import { ensureStoreSchema, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
-import { mainMenuKeyboard } from "./ui.js";
+import { mainMenuKeyboard, normalizeLegacyCallbackData } from "./ui.js";
 
 const BOT_VERSION = "1.0.0";
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
@@ -10,18 +10,35 @@ const WORK_COOLDOWN_MS = 30 * 60 * 1000;
 const WORK_REWARD_MIN = 300;
 const WORK_REWARD_MAX = 400;
 const WORK_BONUS = 500;
+const PROMO_SESSION_SECONDS = 5 * 60;
+const DAILY_PROMO_HOUR = 8;
+const DAILY_PROMO_REWARDS = [
+  { itemId: "lollipop", label: "🍭 Леденец — на 8 минут короче перезарядка работы" },
+  { itemId: "medallion", label: "🏅 Медальон — +18% к награде за работу" },
+  { itemId: "soda_hat", label: "🧢 Шапка — работа в 2 раза быстрее и +300🌀" },
+  { itemId: "backpack", label: "🎒 Рюкзак — +7 слотов на 3 дня" },
+  { itemId: "diamond", label: "💎 Алмаз — VIP на 1 день" },
+];
 
 const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
   "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
-  "создатели", "магазин", "инвентарь", "снять перк",
+  "создатели", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
 ];
 
 export default {
   async scheduled(event, env) {
     await expireDuelSessions(env);
+    if (env.shop_db && env.BOT_TOKEN) {
+      try {
+        await ensureSchema(env.shop_db);
+        await maybeGenerateDailyPromos(env);
+      } catch (error) {
+        console.error("Daily promo scheduler failed:", error?.message || "Unknown error");
+      }
+    }
   },
 
   async fetch(request, env) {
@@ -223,6 +240,27 @@ async function ensureSchema(db) {
     ")",
   ).run();
 
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS promo_codes (" +
+      "code TEXT PRIMARY KEY, reward_item TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, " +
+      "expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL" +
+    ")",
+  ).run();
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS promo_redemptions (" +
+      "code TEXT NOT NULL, telegram_id TEXT NOT NULL, redeemed_at INTEGER NOT NULL, " +
+      "PRIMARY KEY (code, telegram_id)" +
+    ")",
+  ).run();
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS promo_sessions (" +
+      "telegram_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL" +
+    ")",
+  ).run();
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+  ).run();
+
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_user_achievements_user ON user_achievements(telegram_id)").run();
   await ensureStoreSchema(db);
@@ -254,7 +292,9 @@ async function handleUpdate(update, env) {
     ? (rawText.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]+))?/i)?.[1] || "")
     : "";
 
-  if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix && !isStoreMessage(rawText) && !isDuelMessage(rawText)) return;
+  const promoInputCandidate = /^GB[A-Z0-9]{8,20}$/i.test(rawText) || lowered === "отмена";
+  if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix &&
+      !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate) return;
   await ensureSchema(env.shop_db);
   await ensureUser(env.shop_db, message.from);
 
@@ -266,6 +306,16 @@ async function handleUpdate(update, env) {
     await sendGroupPrivatePrompt(message, env, command, rawText);
     return;
   }
+
+  if (command === "промокод") {
+    await startPromoSession(message, message.from, env);
+    return;
+  }
+  if (command === "промокоды дня") {
+    await handleDailyPromoList(message, env);
+    return;
+  }
+  if (await handlePromoSessionInput(message, message.from, env)) return;
 
   if (await handleStoreMessage(message, env)) return;
   if (await handleDuelMessage(message, env)) return;
@@ -385,19 +435,8 @@ async function handleWork(message, user, env) {
     return;
   }
 
-  const passed = randomInt(1, 100) <= 50;
-
-  if (!passed) {
-    await sendMessage(
-      env.BOT_TOKEN,
-      message.chat.id,
-      "❌ <b>НЕЗАЧЁТ!</b>\n" +
-        "В этот раз работа не засчитана. Награда не начислена.\n" +
-        "⏳ Следующая попытка через <b>" + formatDuration(workCooldown) + "</b>.",
-    );
-    return;
-  }
-
+  // Once the cooldown is ready, work is always credited. A failed random roll
+  // must never consume the player's 30-minute attempt without a reward.
   const reward = randomInt(WORK_REWARD_MIN, WORK_REWARD_MAX);
   const bonus = WORK_BONUS;
   const perkBonus = equippedPerk === "soda_hat" ? 300 : 0;
@@ -417,14 +456,11 @@ async function handleWork(message, user, env) {
 
   if (!row) throw new Error("Player row disappeared after work reward.");
 
-  const duration = randomInt(30, 90);
-  const minutes = Math.floor(duration / 60);
-  const seconds = duration % 60;
-
   await sendMessage(
     env.BOT_TOKEN,
     message.chat.id,
-    "✅ <b>ЗАЧЁТ!</b> Через " + minutes + " мин " + seconds + " сек\n" +
+    "✅ <b>РАБОТА ЗАСЧИТАНА!</b>\n" +
+      "⏳ Следующая работа через <b>" + formatDuration(workCooldown) + "</b>\n" +
       "💰 ВЫ заработали <b>" + formatNumber(reward) + "🌀</b>\n" +
       "🌕 +" + formatNumber(bonus) + "🌀" + (perkBonus ? "\n🧢 Бонус шапки: +" + formatNumber(perkBonus) + "🌀" : "") +
       (multiplier > 1 ? "\n🏅 Бонус медальона: +18%" : "") + "\n" +
@@ -502,6 +538,152 @@ async function handleDescription(message, user, env, rawDescription) {
   );
 }
 
+
+async function startPromoSession(message, user, env) {
+  const now = Math.floor(Date.now() / 1000);
+  await env.shop_db.prepare(
+    "INSERT INTO promo_sessions (telegram_id, expires_at) VALUES (?, ?) " +
+    "ON CONFLICT(telegram_id) DO UPDATE SET expires_at = excluded.expires_at",
+  ).bind(String(user.id), now + PROMO_SESSION_SECONDS).run();
+
+  await sendMessage(
+    env.BOT_TOKEN,
+    message.chat.id,
+    "🎫 <b>Ввод промокода</b>\n\nОтправь код одним сообщением. У тебя есть 5 минут.\nДля отмены напиши «отмена».",
+  );
+}
+
+async function handlePromoSessionInput(message, user, env) {
+  const userId = String(user.id);
+  const now = Math.floor(Date.now() / 1000);
+  const session = await env.shop_db.prepare(
+    "SELECT expires_at FROM promo_sessions WHERE telegram_id = ?",
+  ).bind(userId).first();
+
+  if (!session) return false;
+  if (Number(session.expires_at || 0) <= now) {
+    await env.shop_db.prepare("DELETE FROM promo_sessions WHERE telegram_id = ?").bind(userId).run();
+    await sendMessage(env.BOT_TOKEN, message.chat.id, "⌛ Время ввода промокода истекло. Открой ввод ещё раз из меню.");
+    return true;
+  }
+
+  if (String(message.text || "").trim().toLowerCase() === "отмена") {
+    await env.shop_db.prepare("DELETE FROM promo_sessions WHERE telegram_id = ?").bind(userId).run();
+    await sendMessage(env.BOT_TOKEN, message.chat.id, "Ввод промокода отменён.");
+    return true;
+  }
+
+  const code = String(message.text || "").trim().toUpperCase();
+  if (!/^GB[A-Z0-9]{8,20}$/.test(code)) {
+    await sendMessage(env.BOT_TOKEN, message.chat.id, "Формат кода неверный. Проверь код из сообщения о ежедневных промокодах или напиши «отмена».");
+    return true;
+  }
+
+  const result = await redeemPromoReward(env.shop_db, userId, code, now);
+  if (result.ok) {
+    await env.shop_db.prepare("DELETE FROM promo_sessions WHERE telegram_id = ?").bind(userId).run();
+    await sendMessage(
+      env.BOT_TOKEN,
+      message.chat.id,
+      "✅ Промокод активирован!\n🎁 Получено: <b>" + escapeHtml(result.item) + "</b>\n🎒 Слот инвентаря: <b>" + result.slot + "</b>.",
+    );
+    return true;
+  }
+
+  if (result.reason === "already_used" || result.reason === "expired" || result.reason === "invalid_reward") {
+    await env.shop_db.prepare("DELETE FROM promo_sessions WHERE telegram_id = ?").bind(userId).run();
+  }
+  await sendMessage(env.BOT_TOKEN, message.chat.id, "❌ " + escapeHtml(result.message || "Не удалось активировать промокод."));
+  return true;
+}
+
+function getPacificDateClock(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return {
+    date: values.year + "-" + values.month + "-" + values.day,
+    hour: Number(values.hour || 0),
+  };
+}
+
+async function maybeGenerateDailyPromos(env) {
+  const local = getPacificDateClock();
+  if (local.hour < DAILY_PROMO_HOUR) return;
+
+  const db = env.shop_db;
+  const claim = await db.prepare(
+    "INSERT INTO app_state (key, value) VALUES ('daily_promos_date', ?) " +
+    "ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE app_state.value <> excluded.value",
+  ).bind(local.date).run();
+  if (Number(claim.meta?.changes || 0) === 0) return;
+
+  const now = Math.floor(Date.now() / 1000);
+  const expiresAt = now + 24 * 60 * 60;
+  await db.prepare(
+    "DELETE FROM promo_redemptions WHERE code IN (SELECT code FROM promo_codes WHERE expires_at <= ?)",
+  ).bind(now).run();
+  await db.prepare("DELETE FROM promo_codes WHERE expires_at <= ?").bind(now).run();
+
+  const dailyCodes = [];
+  for (let index = 0; index < DAILY_PROMO_REWARDS.length; index += 1) {
+    const reward = DAILY_PROMO_REWARDS[index];
+    const code = "GB" + local.date.replace(/-/g, "") + String(index + 1);
+    await db.prepare(
+      "INSERT OR REPLACE INTO promo_codes (code, reward_item, position, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
+    ).bind(code, reward.itemId, index + 1, expiresAt, now).run();
+    dailyCodes.push({ code, label: reward.label });
+  }
+
+  const announcement = "🎁 <b>Ежедневные промокоды GAMEbro</b>\n\n" +
+    dailyCodes.map((item, index) => (index + 1) + ". <code>" + item.code + "</code> — " + escapeHtml(item.label)).join("\n") +
+    "\n\nКаждый код выдаёт указанный предмет и активируется один раз на игрока. Срок действия — 24 часа.\n" +
+    "Ввод: меню → «Ввести промокод».";
+  const users = await db.prepare("SELECT telegram_id FROM users").all();
+  const ids = (users.results || []).map((row) => row.telegram_id).filter(Boolean);
+
+  for (let offset = 0; offset < ids.length; offset += 20) {
+    const batch = ids.slice(offset, offset + 20);
+    await Promise.allSettled(batch.map((chatId) =>
+      sendMessage(env.BOT_TOKEN, chatId, announcement),
+    ));
+    if (offset + 20 < ids.length) await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  console.log("[daily_promos] created " + dailyCodes.length + " codes; notified " + ids.length + " users");
+}
+
+async function handleDailyPromoList(message, env) {
+  const now = Math.floor(Date.now() / 1000);
+  const result = await env.shop_db.prepare(
+    "SELECT code, reward_item FROM promo_codes WHERE expires_at > ? ORDER BY position ASC",
+  ).bind(now).all();
+  const rows = result.results || [];
+  if (!rows.length) {
+    await sendMessage(env.BOT_TOKEN, message.chat.id,
+      "🎁 Сегодняшние промокоды ещё не опубликованы. Новые коды появляются ежедневно после 08:00 по времени Тихоокеанского побережья.",
+      mainMenuKeyboard(message.from.id),
+    );
+    return;
+  }
+  const labels = new Map(DAILY_PROMO_REWARDS.map((item) => [item.itemId, item.label]));
+  const lines = rows.map((row, index) =>
+    (index + 1) + ". <code>" + escapeHtml(row.code) + "</code> — " +
+    escapeHtml(labels.get(row.reward_item) || "предмет из каталога"),
+  );
+  await sendMessage(
+    env.BOT_TOKEN,
+    message.chat.id,
+    "🎁 <b>ЕЖЕДНЕВНЫЕ ПРОМОКОДЫ</b>\n\n" + lines.join("\n") +
+      "\n\nКаждый код можно активировать один раз. Срок действия — 24 часа.",
+    mainMenuKeyboard(message.from.id),
+  );
+}
 
 async function trackDailyLogin(db, userId) {
   await db.prepare(
@@ -652,7 +834,7 @@ async function handleStart(message,user,env,startPayload = "") {
 function requiresPrivateChat(command,rawText,startCommand) {
   if (startCommand) return true;
   const text = String(rawText || "").trim().toLowerCase();
-  return ["меню","работать","фарма","профиль","мой профиль","магазин","/shop","инвентарь","снять перк","снять"]
+  return ["меню","работать","фарма","профиль","мой профиль","магазин","/shop","инвентарь","снять перк","снять","промокод","промокоды дня"]
     .includes(command) || text === "/shop" || /^использовать предмет(?:\s+\d+)?$/.test(text) || text.startsWith("+описание ");
 }
 
@@ -671,6 +853,8 @@ async function sendGroupPrivatePrompt(message,env,command,rawText) {
     : command === "профиль" || command === "мой профиль" ? "открыть профиль"
     : command === "магазин" || command === "/shop" ? "открыть магазин"
     : command === "инвентарь" ? "открыть инвентарь"
+    : command === "промокод" ? "ввести промокод"
+    : command === "промокоды дня" ? "посмотреть промокоды дня"
     : command === "дуэль на мечах" ? "начать дуэль"
     : rawText.toLowerCase().startsWith("+описание ") ? "изменить описание"
     : rawText.toLowerCase().startsWith("использовать предмет") ? "использовать предмет"
@@ -750,10 +934,14 @@ async function handleMainMenu(message,user,env) {
 }
 
 async function dispatchCallbackQuery(query, env) {
+  const normalizedQuery = {
+    ...query,
+    data: normalizeLegacyCallbackData(query?.data),
+  };
   const handlers = [handleMenuCallback, handleDuelCallback, handleStoreCallback];
   try {
     for (const handler of handlers) {
-      if (await handler(query, env)) return;
+      if (await handler(normalizedQuery, env)) return;
     }
     await answerMenuCallback(env.BOT_TOKEN, query.id, "Эта кнопка устарела. Открой меню заново.", true);
   } catch (error) {
@@ -788,8 +976,10 @@ async function handleMenuCallback(query,env) {
   await answerMenuCallback(env.BOT_TOKEN,query.id,"Открываю…");
   const message = query.message;
   if (!message?.chat?.id) return true;
-  if (message.chat.type !== "private" && ["home","profile","shop","inventory"].includes(action)) {
-    const groupCommand = action === "work" ? "работать" : action === "home" ? "меню" : action;
+  if (message.chat.type !== "private" && ["home","profile","shop","inventory","promo","daily_promos"].includes(action)) {
+    const groupCommand = action === "promo" ? "промокод"
+      : action === "daily_promos" ? "промокоды дня"
+      : action === "home" ? "меню" : action;
     await sendGroupPrivatePrompt({ chat: message.chat, from: query.from },env,groupCommand,groupCommand);
     return true;
   }
@@ -823,6 +1013,12 @@ async function handleMenuCallback(query,env) {
         break;
       case "help":
         await handleHelp(fakeMessage,env);
+        break;
+      case "promo":
+        await startPromoSession(fakeMessage, query.from, env);
+        break;
+      case "daily_promos":
+        await handleDailyPromoList(fakeMessage, env);
         break;
       case "duel_bot":
         if (message.chat.type !== "private") {
