@@ -67,8 +67,23 @@ const PROMO_ELIGIBLE_ITEMS = new Set(["bear", "coffee", "tea", "chocolate", "lem
 const BASE_SLOTS = 20;
 const VIP_EXTRA_SLOTS = 10;
 const BACKPACK_EXTRA_SLOTS = 7;
+const storeSchemaInitialization = new WeakMap();
 
 export async function ensureStoreSchema(db) {
+  let pending = storeSchemaInitialization.get(db);
+  if (!pending) {
+    pending = initializeStoreSchema(db);
+    storeSchemaInitialization.set(db, pending);
+  }
+  try {
+    await pending;
+  } catch (error) {
+    storeSchemaInitialization.delete(db);
+    throw error;
+  }
+}
+
+async function initializeStoreSchema(db) {
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS inventory (" +
       "telegram_id TEXT NOT NULL, slot INTEGER NOT NULL, item_id TEXT NOT NULL, " +
@@ -151,47 +166,48 @@ export async function handleStoreCallback(query, env) {
   const data = String(query?.data || "");
   if (!data.startsWith("gb:")) return false;
 
-  await ensureStoreSchema(env.shop_db);
   const userId = String(query.from?.id || "");
   const parts = data.split(":");
   const ownerId = parts[2];
   if (!ownerId || ownerId !== userId) {
+    query._gamebroCallbackAnswered = true;
     await answerCallback(env.BOT_TOKEN, query.id, "Это меню другого игрока.", true);
     return true;
   }
   const chat = query.message?.chat;
   if (!chat?.id) {
+    query._gamebroCallbackAnswered = true;
     await answerCallback(env.BOT_TOKEN, query.id, "Не удалось определить чат меню.", true);
     return true;
   }
 
+  // Acknowledge the callback before D1 reads, purchases, or inventory updates.
+  query._gamebroCallbackAnswered = true;
+  await answerCallback(env.BOT_TOKEN, query.id);
+  await ensureStoreSchema(env.shop_db);
+
   const action = parts[1];
   if (action === "page") {
-    await showPage(env, query.message.chat.id, userId, parts[3] || "shop", query.message.message_id);
-    await answerCallback(env.BOT_TOKEN, query.id);
+    await showPage(env, chat.id, userId, parts[3] || "shop", query.message.message_id);
     return true;
   }
   if (action === "buy") {
     const result = await buyProduct(env.shop_db, userId, parts[3]);
-    await answerCallback(env.BOT_TOKEN, query.id, result.message, !result.ok);
-    const page = result.page || "shop";
-    await showPage(env, query.message.chat.id, userId, page, query.message.message_id);
+    await showPage(env, chat.id, userId, result.page || "shop", query.message.message_id, result.message);
     return true;
   }
   if (action === "use") {
-    const result = await useInventoryItem(env, query.message.chat.id, userId, Number(parts[3]), true);
-    await answerCallback(env.BOT_TOKEN, query.id, result || "Готово.");
-    await showPage(env, query.message.chat.id, userId, "inventory", query.message.message_id);
+    const result = await useInventoryItem(env, chat.id, userId, Number(parts[3]), true);
+    await showPage(env, chat.id, userId, "inventory", query.message.message_id, result || "Готово.");
     return true;
   }
   if (action === "unequip") {
-    const result = await unequipPerk(env, query.message.chat.id, userId, true);
-    await answerCallback(env.BOT_TOKEN, query.id, result || "Готово.");
-    await showPage(env, query.message.chat.id, userId, "perks", query.message.message_id);
+    const result = await unequipPerk(env, chat.id, userId, true);
+    await showPage(env, chat.id, userId, "perks", query.message.message_id, result || "Готово.");
     return true;
   }
 
-  await answerCallback(env.BOT_TOKEN, query.id, "Неизвестное действие.", true);
+  await showPage(env, chat.id, userId, "shop", query.message.message_id, "Неизвестное действие.");
   return true;
 }
 
@@ -202,7 +218,7 @@ async function ensureStoreUser(db, user) {
   ).bind(String(user.id), user.username || null, displayName).run();
 }
 
-async function showPage(env, chatId, userId, page, messageId = null) {
+async function showPage(env, chatId, userId, page, messageId = null, notice = "") {
   const db = env.shop_db;
   const user = await getStoreUser(db, userId);
   const balance = formatNumber(user.balance);
@@ -315,6 +331,8 @@ async function showPage(env, chatId, userId, page, messageId = null) {
       [btn("📋 Главное меню", "gm:" + userId + ":home")],
     ];
   }
+
+  if (notice) text = escapeHtml(notice) + "\n\n" + text;
 
   const payload = {
     chat_id: chatId,
