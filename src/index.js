@@ -651,7 +651,7 @@ function requiresPrivateChat(command,rawText,startCommand) {
   if (startCommand) return true;
   const text = String(rawText || "").trim().toLowerCase();
   return ["меню","работать","фарма","профиль","мой профиль","магазин","/shop","инвентарь","снять перк","снять"]
-    .includes(command) || /^использовать предмет(?:\s+\d+)?$/.test(text) || text.startsWith("+описание ");
+    .includes(command) || text === "/shop" || /^использовать предмет(?:\s+\d+)?$/.test(text) || text.startsWith("+описание ");
 }
 
 async function sendGroupPrivatePrompt(message,env,command,rawText) {
