@@ -23,6 +23,7 @@ const COMMANDS = [
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
   "создатели", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
+  "настройка бота", "включить ии", "выключить ии",
 ];
 
 export default {
@@ -442,20 +443,31 @@ async function handleUpdate(update, env) {
 
   const promoInputCandidate = /^[A-Za-z0-9]{8,20}$/.test(rawText) || lowered === "отмена";
   const aiSettingsCommand = lowered === "настройка бота";
+  const aiEnableCommand = lowered === "включить ии";
+  const aiDisableCommand = lowered === "выключить ии";
   const aiAddressed = message.chat.type !== "private" &&
     (/^бот(?:[\s,:!?-]+|$)/i.test(rawText) || Boolean(message.reply_to_message?.from?.is_bot));
   if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate &&
-      !aiSettingsCommand && !aiAddressed) return;
+      !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed) return;
   await ensureSchema(env.shop_db);
   await ensureUser(env.shop_db, message.from);
 
-  if (aiSettingsCommand) {
-    if (message.chat.type === "private") {
-      await sendMessage(env.BOT_TOKEN, message.chat.id, "Эту настройку нужно открыть в групповом чате.");
-    } else {
-      await showChatAISettings(message.chat, message.from, env);
+  if (aiSettingsCommand || aiEnableCommand || aiDisableCommand) {
+    if (!["group", "supergroup"].includes(message.chat.type)) {
+      await sendMessage(env.BOT_TOKEN, message.chat.id, "Эту команду нужно использовать в групповом чате.");
+      return;
     }
+    if (!await isChatAdministrator(env.BOT_TOKEN, message.chat.id, message.from.id)) {
+      await sendMessage(env.BOT_TOKEN, message.chat.id, "Настраивать ИИ могут только администраторы этого чата.");
+      return;
+    }
+    if (aiEnableCommand || aiDisableCommand) {
+      await getChatAISettings(env.shop_db, message.chat.id);
+      await env.shop_db.prepare("UPDATE chat_ai_settings SET enabled = ?, updated_at = ? WHERE chat_id = ?")
+        .bind(aiEnableCommand ? 1 : 0, Date.now(), String(message.chat.id)).run();
+    }
+    await showChatAISettings(message.chat, message.from, env);
     return;
   }
   if (aiAddressed) {
