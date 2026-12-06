@@ -54,20 +54,48 @@ async function healthCheck(env) {
   }
 
   try {
-    await env.shop_db.prepare("SELECT COUNT(*) AS total FROM users").first();
+    await ensureSchema(env.shop_db);
+    const row = await env.shop_db.prepare("SELECT COUNT(*) AS total FROM users").first();
     return Response.json({
       ok: true,
       bot: "GAMEbro",
       database: "connected",
+      usersTable: "ready",
+      playerCount: Number(row?.total || 0),
       commands: COMMANDS,
     });
   } catch (error) {
     console.error("D1 health check failed:", error?.message || "Unknown error");
     return Response.json(
-      { ok: false, bot: "GAMEbro", database: "not_ready", hint: "Check schema.sql" },
+      {
+        ok: false,
+        bot: "GAMEbro",
+        database: "not_ready",
+        hint: "D1 binding shop_db is present, but the database query failed. Check Cloudflare D1 permissions and database status.",
+      },
       { status: 503 },
     );
   }
+}
+
+async function ensureSchema(db) {
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS users (" +
+      "telegram_id TEXT PRIMARY KEY, " +
+      "username TEXT, " +
+      "display_name TEXT NOT NULL DEFAULT 'Игрок', " +
+      "balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0), " +
+      "gold REAL NOT NULL DEFAULT 0 CHECK (gold >= 0), " +
+      "description TEXT NOT NULL DEFAULT '', " +
+      "work_count INTEGER NOT NULL DEFAULT 0 CHECK (work_count >= 0), " +
+      "last_work_at INTEGER, " +
+      "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP" +
+    ")",
+  ).run();
+
+  await db.prepare(
+    "CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC)",
+  ).run();
 }
 
 async function handleUpdate(update, env) {
@@ -79,6 +107,7 @@ async function handleUpdate(update, env) {
   const command = normalizeCommand(message.text);
   if (!COMMANDS.includes(command)) return;
 
+  await ensureSchema(env.shop_db);
   await ensureUser(env.shop_db, message.from);
 
   if (command === "работать" || command === "фарма") {
