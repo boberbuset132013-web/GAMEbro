@@ -4,6 +4,7 @@ import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMes
 
 const BOT_VERSION = "1.0.0";
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
+let cachedBotUsername = "";
 const WORK_COOLDOWN_MS = 30 * 60 * 1000;
 const WORK_REWARD_MIN = 300;
 const WORK_REWARD_MAX = 400;
@@ -13,7 +14,7 @@ const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
   "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
-  "создатели", "мой id", "id", "магазин", "инвентарь", "снять перк",
+  "создатели", "магазин", "инвентарь", "снять перк",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
 ];
 
@@ -247,6 +248,9 @@ async function handleUpdate(update, env) {
   const transferUsername = parts[3]?.startsWith("@") ? parts[3].slice(1) : null;
   const transferMatch = transferAmount ? [rawText, String(transferAmount), transferUsername] : null;
   const command = startCommand ? "start" : normalizeCommand(rawText);
+  const startPayload = startCommand
+    ? (rawText.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]+))?/i)?.[1] || "")
+    : "";
 
   if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix && !isStoreMessage(rawText) && !isDuelMessage(rawText)) return;
   await ensureSchema(env.shop_db);
@@ -255,6 +259,11 @@ async function handleUpdate(update, env) {
   const daily = await trackDailyLogin(env.shop_db, message.from.id);
   await checkDailyAchievements(env.shop_db, message.from.id, Number(daily?.login_streak || 0), message.chat.id, env);
   await checkBalanceAchievements(env.shop_db, message.from.id, message.chat.id, env);
+
+  if (message.chat.type !== "private" && requiresPrivateChat(command, rawText, startCommand)) {
+    await sendGroupPrivatePrompt(message, env, command, rawText);
+    return;
+  }
 
   if (await handleStoreMessage(message, env)) return;
   if (await handleDuelMessage(message, env)) return;
@@ -267,7 +276,7 @@ async function handleUpdate(update, env) {
     return;
   }
   if (command === "start") {
-    await handleStart(message, message.from, env);
+    await handleStart(message, message.from, env, startPayload);
     return;
   }
   if (command === "помощь" || command === "бот команды" || command === "команды") {
@@ -305,9 +314,6 @@ async function handleUpdate(update, env) {
   if (command === "топ" || command === "топ бота") {
     await handleTop(message, env);
     return;
-  }
-  if (command === "мой id" || command === "id") {
-    await sendMessage(env.BOT_TOKEN, message.chat.id, "🆔 Твой Telegram ID: <code>" + escapeHtml(String(message.from.id)) + "</code>");
   }
 }
 
@@ -612,9 +618,124 @@ async function sendChunkedMessage(token,chatId,text,maxLength=3500) {
   if(part) await sendMessage(token,chatId,part);
 }
 
-async function handleStart(message,user,env) {
+async function handleStart(message,user,env,startPayload = "") {
   await checkBalanceAchievements(env.shop_db,user.id,message.chat.id,env);
-  await handleMainMenu(message,user,env);
+  const creatorLink = '<a href="https://t.me/' + CREATOR_USERNAME + '">@' + CREATOR_USERNAME + "</a>";
+  const welcome = "🎮 <b>Добро пожаловать в GAMEbro!</b>\n\n" +
+    "📋 Напиши <b>«меню»</b>, чтобы открыть главное меню и выбрать нужный раздел.\n" +
+    "💰 Напиши <b>«работать»</b>, чтобы выполнить работу и получить очки 🌀.\n" +
+    "👤 Команда <b>«профиль»</b> покажет твой баланс и статистику.\n\n" +
+    "👑 Создатель: " + creatorLink;
+  await sendMessage(env.BOT_TOKEN,message.chat.id,welcome,mainMenuKeyboard(user.id));
+
+  const sourceGroupId = await verifyGroupStartPayload(startPayload,env);
+  if (sourceGroupId) {
+    try {
+      const playerLink = '<a href="tg://user?id=' + escapeHtml(String(user.id)) + '">' +
+        escapeHtml([user.first_name,user.last_name].filter(Boolean).join(" ") || "Игрок") + "</a>";
+      const userTag = user.username ? " (@" + escapeHtml(user.username) + ")" : "";
+      await sendMessage(env.BOT_TOKEN,sourceGroupId,
+        "✅ <b>Личный доступ GAMEbro подключён!</b>\n\n" + playerLink + userTag + " открыл личный чат с ботом.\n\n" +
+        "Теперь используй команды в личке:\n" +
+        "📋 <code>меню</code> — открыть главное меню и выбрать раздел.\n" +
+        "💰 <code>работать</code> — выполнить работу и получить 🌀 очки.\n" +
+        "👤 <code>профиль</code> — посмотреть баланс и статистику.\n\n" +
+        "💡 Баланс и время перезарядки работы общие для всех чатов.");
+    } catch (error) {
+      console.error("Could not notify source group after /start:",error?.message || "Unknown error");
+    }
+  }
+}
+
+function requiresPrivateChat(command,rawText,startCommand) {
+  if (startCommand) return true;
+  const text = String(rawText || "").trim().toLowerCase();
+  return ["меню","работать","фарма","профиль","мой профиль","магазин","/shop","инвентарь","снять перк","снять"]
+    .includes(command) || text === "/shop" || /^использовать предмет(?:\s+\d+)?$/.test(text) || text.startsWith("+описание ");
+}
+
+async function sendGroupPrivatePrompt(message,env,command,rawText) {
+  let botUsername = "";
+  try {
+    botUsername = await getBotUsername(env);
+  } catch (error) {
+    console.error("Could not resolve bot username:",error?.message || "Unknown error");
+  }
+
+  const playerName = [message.from.first_name,message.from.last_name].filter(Boolean).join(" ") || "Игрок";
+  const requested = command === "работать" || command === "фарма"
+    ? "работать"
+    : command === "меню" ? "открыть меню"
+    : command === "профиль" || command === "мой профиль" ? "открыть профиль"
+    : command === "магазин" || command === "/shop" ? "открыть магазин"
+    : command === "инвентарь" ? "открыть инвентарь"
+    : command === "дуэль на мечах" ? "начать дуэль"
+    : rawText.toLowerCase().startsWith("+описание ") ? "изменить описание"
+    : rawText.toLowerCase().startsWith("использовать предмет") ? "использовать предмет"
+    : command === "start" ? "открыть личный доступ" : "использовать GAMEbro";
+  const text = "📩 <b>" + escapeHtml(playerName) + ", продолжим в личных сообщениях!</b>\n\n" +
+    "Для работы с личным балансом и игровыми разделами открой личный чат с GAMEbro и нажми <b>Start</b>.\n" +
+    "Так твой прогресс будет привязан к аккаунту и сохранится при переходе между группами.\n\n" +
+    "После нажатия Start бот сам отправит сюда подтверждение подключения.\n\n" +
+    "В личке используй:\n" +
+    "📋 <code>меню</code> — выбрать нужный раздел.\n" +
+    "💰 <code>работать</code> — получить очки 🌀.\n" +
+    "👤 <code>профиль</code> — посмотреть баланс и статистику.\n\n" +
+    "💡 Ты вызвал команду: <b>" + escapeHtml(requested) + "</b>. Баланс и перезарядка общие для всех чатов.";
+
+  const extra = botUsername ? {
+    reply_markup: { inline_keyboard: [[{
+      text: "📩 Открыть личный чат с GAMEbro",
+      url: "https://t.me/" + botUsername + "?start=" + await createGroupStartPayload(message.chat.id,env),
+    }]] },
+  } : {};
+  await sendMessage(env.BOT_TOKEN,message.chat.id,text,extra);
+}
+
+async function getBotUsername(env) {
+  const configured = String(env.BOT_USERNAME || "").trim().replace(/^@/,"");
+  if (/^[A-Za-z0-9_]{5,32}$/.test(configured)) return configured;
+  if (cachedBotUsername) return cachedBotUsername;
+
+  const response = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/getMe");
+  let result;
+  try { result = await response.json(); }
+  catch { throw new Error("Telegram getMe returned invalid JSON."); }
+  const username = String(result?.result?.username || "").replace(/^@/,"");
+  if (!response.ok || result?.ok !== true || !/^[A-Za-z0-9_]{5,32}$/.test(username)) {
+    throw new Error(result?.description || "Telegram bot username is unavailable.");
+  }
+  cachedBotUsername = username;
+  return username;
+}
+
+async function createGroupStartPayload(chatId,env) {
+  const id = BigInt(String(chatId));
+  const idPart = (id < 0n ? "n" : "p") + (id < 0n ? -id : id).toString(16);
+  const signature = await signGroupPayload(idPart,env);
+  return "g" + idPart + "_" + signature;
+}
+
+async function verifyGroupStartPayload(payload,env) {
+  const match = String(payload || "").match(/^g([np][0-9a-f]{1,16})_([A-Za-z0-9_-]{12})$/i);
+  if (!match) return null;
+  const expected = await signGroupPayload(match[1],env);
+  if (!constantTimeEqual(expected,match[2])) return null;
+  const sign = match[1][0] === "n" ? -1n : 1n;
+  const id = BigInt("0x" + match[1].slice(1)) * sign;
+  return id.toString();
+}
+
+async function signGroupPayload(idPart,env) {
+  const secret = String(env.TELEGRAM_WEBHOOK_SECRET || env.BOT_TOKEN || "");
+  const key = await crypto.subtle.importKey(
+    "raw",new TextEncoder().encode(secret),{ name:"HMAC",hash:"SHA-256" },false,["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("GAMEbro group start:" + idPart));
+  const shortSignature = new Uint8Array(signature).slice(0,9);
+  let binary = "";
+  for (const byte of shortSignature) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
 }
 
 async function handleMainMenu(message,user,env) {
@@ -648,6 +769,11 @@ async function handleMenuCallback(query,env) {
   await answerMenuCallback(env.BOT_TOKEN,query.id,"Открываю…");
   const message = query.message;
   if (!message?.chat?.id) return true;
+  if (message.chat.type !== "private" && ["home","work","profile","shop","inventory"].includes(action)) {
+    const groupCommand = action === "work" ? "работать" : action === "home" ? "меню" : action;
+    await sendGroupPrivatePrompt({ chat: message.chat, from: query.from },env,groupCommand,groupCommand);
+    return true;
+  }
   const fakeMessage = { chat: message.chat, from: query.from, text: "" };
   try {
     await ensureSchema(env.shop_db);
@@ -687,7 +813,7 @@ async function handleMenuCallback(query,env) {
         break;
       case "duel_bot":
         if (message.chat.type !== "private") {
-          await sendMessage(env.BOT_TOKEN,message.chat.id,"🤖 Дуэль с ботом доступна в личном чате. Открой личные сообщения с ботом и отправь /start.");
+          await sendGroupPrivatePrompt({ chat: message.chat, from: query.from },env,"дуэль на мечах","дуэль на мечах");
         } else {
           fakeMessage.text = "дуэль на мечах";
           await handleDuelMessage(fakeMessage,env);
@@ -755,9 +881,13 @@ async function handleHelp(message,env) {
     "🎁 <code>передать очки 100 @username</code> — передать по username\n"+
     "🏆 <code>ачивки</code> — список достижений\n"+
     "🏅 <code>мои ачивки</code> — полученные достижения\n"+
-    "📊 <code>топ</code> — рейтинг игроков\n"+
-    "🆔 <code>мой id</code> — показать Telegram ID";
-  await sendMessage(env.BOT_TOKEN,message.chat.id,text,mainMenuKeyboard(message.from.id));
+    "📊 <code>топ</code> — рейтинг игроков";
+  const keyboard = message.chat.type === "private" ? mainMenuKeyboard(message.from.id) : {};
+  if (message.chat.type !== "private") {
+    await sendMessage(env.BOT_TOKEN,message.chat.id,text + "\n\n📩 Личные разделы: открой личный чат с ботом через /start.",keyboard);
+  } else {
+    await sendMessage(env.BOT_TOKEN,message.chat.id,text,keyboard);
+  }
 }
 
 async function handleTransfer(message,user,env,match) {
