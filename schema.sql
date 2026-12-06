@@ -7,9 +7,19 @@ CREATE TABLE IF NOT EXISTS users (
   equipped_item TEXT NOT NULL DEFAULT '',
   description TEXT NOT NULL DEFAULT '',
   work_count INTEGER NOT NULL DEFAULT 0 CHECK (work_count >= 0),
+  transfer_count INTEGER NOT NULL DEFAULT 0 CHECK (transfer_count >= 0),
+  login_streak INTEGER NOT NULL DEFAULT 0 CHECK (login_streak >= 0),
+  last_seen_day TEXT,
   last_work_at INTEGER,
-  roulette_available_at INTEGER,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS user_achievements (
+  telegram_id TEXT NOT NULL,
+  achievement_id TEXT NOT NULL,
+  awarded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (telegram_id, achievement_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC);
+CREATE INDEX IF NOT EXISTS idx_user_achievements_user ON user_achievements(telegram_id);
