@@ -845,7 +845,12 @@ async function handleMenuCallback(query,env) {
           "👥 <b>Дуэль с игроком</b>\n\nВ групповом чате ответь на сообщение соперника текстом <code>дуэль</code>.\n\n⚠️ Перед принятием вызова оба игрока должны открыть личный чат с ботом и отправить /start.");
         break;
       default:
-        await sendMessage(env.BOT_TOKEN,message.chat.id,"Неизвестная кнопка меню. Отправь /start.");
+        await sendMessage(
+          env.BOT_TOKEN,
+          message.chat.id,
+          "🔄 Эта кнопка из старого меню. Вот актуальная навигация:",
+          mainMenuKeyboard(query.from.id),
+        );
     }
   } catch (error) {
     console.error("Menu callback failed:",error?.message || "Unknown error");
