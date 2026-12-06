@@ -69,7 +69,7 @@ export function normalizeLegacyCallbackData(data) {
     return "gb:buy:" + owner + ":" + sku;
   }
 
-  match = value.match(/^(buy_small_gift|buy_big_gift|buy_iron|buy_foodset|buy_drinkbox|buy_mystery|shop_next)_(\d{1,20})$/);
+  match = value.match(/^(buy_small_gift|buy_big_gift|buy_iron|buy_foodset|buy_drinkbox|buy_mystery)_(\d{1,20})$/);
   if (match) return "gb:page:" + match[2] + ":archive";
 
   match = value.match(/^promo_enter_(\d{1,20})$/);

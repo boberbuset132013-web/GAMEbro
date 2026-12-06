@@ -129,6 +129,11 @@ export async function handleStoreCallback(query, env) {
     await answerCallback(env.BOT_TOKEN, query.id, "Это меню другого игрока.", true);
     return true;
   }
+  const chat = query.message?.chat;
+  if (!chat?.id || chat.type !== "private") {
+    await answerCallback(env.BOT_TOKEN, query.id, "Магазин и инвентарь доступны только в личном чате с ботом.", true);
+    return true;
+  }
 
   const action = parts[1];
   if (action === "page") {
@@ -267,7 +272,7 @@ async function showPage(env, chatId, userId, page, messageId = null) {
       "💰 <b>Обмен очков на голду</b>\n" +
       "0,1 голды — 1 000🌀\n1 голда — 10 000🌀\n10 голды — 90 000🌀 (−10%)\n\n" +
       "👑 VIP — 120 голды\n☑️ Синяя галочка — 500 голды\n\n" +
-      "Подарки и наборы старого магазина пока скрыты: архив ссылается на отсутствующий <code>items.py</code>, поэтому точные составы предметов не подтверждены.";
+      "📦 Старые наборы и ящики перечислены на странице «Архивные наборы и ящики». Покупки пока отключены: для точного состава не хватает исходного <code>items.py</code>.";
     keyboard = [
       [btn("💰 +0,1 голды (1 000)", buyData(userId, "gold_bit"))],
       [btn("💰 +1 голда (10 000)", buyData(userId, "gold"))],

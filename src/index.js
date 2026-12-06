@@ -11,7 +11,7 @@ const WORK_REWARD_MIN = 300;
 const WORK_REWARD_MAX = 400;
 const WORK_BONUS = 500;
 const PROMO_SESSION_SECONDS = 5 * 60;
-const DAILY_PROMO_HOUR = 8;
+const DAILY_PROMO_HOUR = 9;
 const DAILY_PROMO_REWARDS = [
   { itemId: "lollipop", label: "🍭 Леденец — на 8 минут короче перезарядка работы" },
   { itemId: "medallion", label: "🏅 Медальон — +18% к награде за работу" },
@@ -599,7 +599,7 @@ async function handlePromoSessionInput(message, user, env) {
 
 function getPacificDateClock(date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Los_Angeles",
+    timeZone: "Europe/Moscow",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
