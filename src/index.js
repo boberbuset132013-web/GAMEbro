@@ -7,6 +7,7 @@ const COMMANDS = [
   "работать", "фарма",
   "профиль", "мой профиль",
   "топ", "топ бота",
+  "рулетка",
   "мой id", "id",
 ];
 
@@ -177,6 +178,7 @@ async function ensureSchema(db) {
       "achievements_total INTEGER NOT NULL DEFAULT 157, " +
       "work_count INTEGER NOT NULL DEFAULT 0 CHECK (work_count >= 0), " +
       "last_work_at INTEGER, " +
+      "roulette_available_at INTEGER, " +
       "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP" +
     ")",
   ).run();
@@ -188,6 +190,7 @@ async function ensureSchema(db) {
     ["equipped_item", "TEXT NOT NULL DEFAULT ''"],
     ["achievements_count", "INTEGER NOT NULL DEFAULT 0"],
     ["achievements_total", "INTEGER NOT NULL DEFAULT 157"],
+    ["roulette_available_at", "INTEGER"],
   ];
 
   for (const [name, definition] of additions) {
@@ -225,6 +228,11 @@ async function handleUpdate(update, env) {
 
   if (command === "топ" || command === "топ бота") {
     await handleTop(message, env);
+    return;
+  }
+
+  if (command === "рулетка") {
+    await handleRoulette(message, message.from, env);
     return;
   }
 
@@ -388,6 +396,54 @@ async function handleTop(message, env) {
     env.BOT_TOKEN,
     message.chat.id,
     "🏆 <b>ТОП ИГРОКОВ GAMEbro</b>\n\n" + lines.join("\n"),
+  );
+}
+
+async function handleRoulette(message, user, env) {
+  const now = Date.now();
+  const passed = randomInt(1, 100) <= 50;
+  const cooldownMs = passed ? 30 * 1000 : 5 * 60 * 1000;
+
+  const reservation = await env.shop_db.prepare(
+    "UPDATE users SET roulette_available_at = ? WHERE telegram_id = ? " +
+    "AND (roulette_available_at IS NULL OR roulette_available_at <= ?)",
+  )
+    .bind(now + cooldownMs, String(user.id), now)
+    .run();
+
+  if (Number(reservation.meta?.changes || 0) === 0) {
+    const row = await env.shop_db.prepare(
+      "SELECT roulette_available_at FROM users WHERE telegram_id = ?",
+    )
+      .bind(String(user.id))
+      .first();
+
+    const remaining = Math.max(1000, Number(row?.roulette_available_at || now) - now);
+    await sendMessage(
+      env.BOT_TOKEN,
+      message.chat.id,
+      "⏳ Рулетка пока недоступна. Попробуй через <b>" + formatDuration(remaining) + "</b>.",
+    );
+    return;
+  }
+
+  if (passed) {
+    await sendMessage(
+      env.BOT_TOKEN,
+      message.chat.id,
+      "✅ <b>ТЕБЯ НЕ ЗАДЕЛО!</b>\n" +
+        "На этот раз повезло. Следующая прокрутка через 30 секунд.\n" +
+        "💰 Баланс не изменился.",
+    );
+    return;
+  }
+
+  await sendMessage(
+    env.BOT_TOKEN,
+    message.chat.id,
+    "🧊 <b>НЕ ПОВЕЗЛО!</b>\n" +
+      "Игровая заморозка: команда «рулетка» недоступна 5 минут.\n" +
+      "💰 Баланс не изменился.",
   );
 }
 
