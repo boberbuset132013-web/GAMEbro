@@ -224,7 +224,7 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
   const balance = formatNumber(user.balance);
   const goldBits = Number(user.gold_bits || 0);
   const gold = (goldBits / 10).toFixed(1).replace(".", ",");
-  const capacity = await getCapacity(db, userId);
+  const capacity = await getCapacity(db, userId, user);
   let text = "";
   let keyboard = [];
 
@@ -545,8 +545,8 @@ async function getStoreUser(db, userId) {
   return user;
 }
 
-async function getCapacity(db, userId) {
-  const user = await getStoreUser(db, userId);
+async function getCapacity(db, userId, userSnapshot = null) {
+  const user = userSnapshot || await getStoreUser(db, userId);
   const now = Math.floor(Date.now() / 1000);
   const vip = Number(user.vip_permanent || 0) === 1 || Number(user.vip_until || 0) > now;
   const backpack = Number(user.backpack_until || 0) > now;
