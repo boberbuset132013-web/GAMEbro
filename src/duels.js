@@ -434,7 +434,7 @@ async function finishGame(env, session, state, winner, lastAction, oldRevision) 
   ).bind(JSON.stringify(state), session.game_id, oldRevision).run();
   if (Number(result.meta?.changes || 0) === 0) return;
 
-  await addDuelStat(env.shop_db, session.chat_id, winnerId, "wins");
+  if (winnerId !== "bot") await addDuelStat(env.shop_db, session.chat_id, winnerId, "wins");
   if (loserId !== "bot") await addDuelStat(env.shop_db, session.chat_id, loserId, "losses");
 
   if (Number(session.is_private) === 1) {
@@ -494,7 +494,7 @@ async function sendTop(env, chatId) {
   const result = await env.shop_db.prepare(
     "SELECT d.telegram_id, d.wins, d.losses, u.display_name " +
     "FROM duel_stats d LEFT JOIN users u ON u.telegram_id = d.telegram_id " +
-    "WHERE d.chat_id = ? ORDER BY d.wins DESC, d.losses ASC, u.display_name COLLATE NOCASE ASC LIMIT 30",
+    "WHERE d.chat_id = ? AND d.telegram_id != 'bot' ORDER BY d.wins DESC, d.losses ASC, u.display_name COLLATE NOCASE ASC LIMIT 30",
   ).bind(String(chatId)).all();
   const rows = result.results || [];
   const lines = rows.map((row, i) =>
