@@ -187,6 +187,7 @@ async function showPage(env, chatId, userId, page, messageId = null) {
       [btn("💎 Алмаз (3,5)", buyData(userId, "diamond"))],
       [btn("🎒 Рюкзак (2,0)", buyData(userId, "backpack"))],
       [btn("⬅️ Магазин", pageData(userId, "shop")), btn("🎒 Инвентарь", pageData(userId, "inventory"))],
+      [btn("📋 Главное меню", "gm:" + userId + ":home")],
     ];
   } else if (page === "perks") {
     text = "🏅 <b>ПЕРКИ</b>\n\n" +
@@ -200,6 +201,7 @@ async function showPage(env, chatId, userId, page, messageId = null) {
       [btn("🧢 Шапка", buyData(userId, "soda_hat")), btn("👨‍🍳 Повар", buyData(userId, "chef_hat"))],
       [btn("🎽 Мои перки", pageData(userId, "perks_owned"))],
       [btn("⬅️ Магазин", pageData(userId, "shop")), btn("🎒 Инвентарь", pageData(userId, "inventory"))],
+      [btn("📋 Главное меню", "gm:" + userId + ":home")],
     ];
   } else if (page === "perks_owned") {
     const owned = await db.prepare("SELECT perk_id FROM user_perks WHERE telegram_id = ? ORDER BY created_at")
@@ -214,6 +216,7 @@ async function showPage(env, chatId, userId, page, messageId = null) {
     keyboard = [
       [btn("⬅️ Перки", pageData(userId, "perks")), btn("🎒 Инвентарь", pageData(userId, "inventory"))],
       [btn("Снять экипировку", "gb:unequip:" + userId)],
+      [btn("📋 Главное меню", "gm:" + userId + ":home")],
     ];
   } else if (page === "inventory") {
     const rows = await db.prepare(
@@ -237,6 +240,7 @@ async function showPage(env, chatId, userId, page, messageId = null) {
     if (!occupied.size) lines.push("\nПока пусто. Открой магазин, чтобы получить предметы.");
     text = lines.join("\n");
     keyboard.push([btn("🛒 Магазин", pageData(userId, "shop")), btn("🏅 Перки", pageData(userId, "perks"))]);
+    keyboard.push([btn("📋 Главное меню", "gm:" + userId + ":home")]);
   } else {
     const permanentVip = Number(user.vip_permanent || 0) === 1;
     const tempVip = Number(user.vip_until || 0) > Math.floor(Date.now() / 1000);
@@ -258,6 +262,7 @@ async function showPage(env, chatId, userId, page, messageId = null) {
       [btn("☑️ Синяя галочка (500 голды)", buyData(userId, "blue_check"))],
       [btn("💰 Лимитки", pageData(userId, "limits")), btn("🏅 Перки", pageData(userId, "perks"))],
       [btn("🎒 Инвентарь", pageData(userId, "inventory"))],
+      [btn("📋 Главное меню", "gm:" + userId + ":home")],
     ];
   }
 

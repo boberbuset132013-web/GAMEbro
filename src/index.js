@@ -1,6 +1,7 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
 import { ensureStoreSchema, handleStoreCallback, handleStoreMessage, isStoreMessage } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
+import { mainMenuKeyboard } from "./ui.js";
 
 const BOT_VERSION = "1.0.0";
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
@@ -230,9 +231,10 @@ async function ensureSchema(db) {
 
 async function handleUpdate(update, env) {
   const callbackQuery = update?.callback_query;
-  if (callbackQuery && await handleMenuCallback(callbackQuery, env)) return;
-  if (callbackQuery && await handleDuelCallback(callbackQuery, env)) return;
-  if (callbackQuery && await handleStoreCallback(callbackQuery, env)) return;
+  if (callbackQuery) {
+    await dispatchCallbackQuery(callbackQuery, env);
+    return;
+  }
 
   const message = update?.message;
   if (!message?.chat?.id || !message?.from?.id || typeof message.text !== "string") return;
@@ -471,7 +473,7 @@ async function handleProfile(message, user, env) {
     "🏆 Достижения: <b>" + formatNumber(achievementStats?.total || 0) + "/" + ACHIEVEMENTS.length + "</b>\n\n" +
     "📝 <i>" + description + "</i>";
 
-  await sendMessage(env.BOT_TOKEN, message.chat.id, profile);
+  await sendMessage(env.BOT_TOKEN, message.chat.id, profile, mainMenuKeyboard(user.id));
 }
 
 async function handleDescription(message, user, env, rawDescription) {
@@ -585,7 +587,7 @@ async function handleAchievements(message,env,onlyEarned) {
   const earned=new Set((result.results||[]).map((row)=>row.achievement_id));
   const selected=onlyEarned?ACHIEVEMENTS.filter((item)=>earned.has(item.id)):ACHIEVEMENTS;
   if(onlyEarned && selected.length===0) {
-    await sendMessage(env.BOT_TOKEN,message.chat.id,"🏆 У тебя пока нет достижений (0/"+ACHIEVEMENTS.length+").");
+    await sendMessage(env.BOT_TOKEN,message.chat.id,"🏆 У тебя пока нет достижений (0/"+ACHIEVEMENTS.length+").",mainMenuKeyboard(message.from.id));
     return;
   }
   const grouped=new Map();
@@ -605,17 +607,17 @@ async function handleAchievements(message,env,onlyEarned) {
   }
   const heading=onlyEarned?"🏆 <b>ТВОИ ДОСТИЖЕНИЯ ("+earned.size+"/"+ACHIEVEMENTS.length+")</b>\n\n":
     "🏆 <b>ДОСТИЖЕНИЯ GAMEbro ("+earned.size+"/"+ACHIEVEMENTS.length+")</b>\n\n";
-  await sendChunkedMessage(env.BOT_TOKEN,message.chat.id,heading+rows.join("\n"));
+  await sendChunkedMessage(env.BOT_TOKEN,message.chat.id,heading+rows.join("\n"),3500,mainMenuKeyboard(message.from.id));
 }
 
-async function sendChunkedMessage(token,chatId,text,maxLength=3500) {
+async function sendChunkedMessage(token,chatId,text,maxLength=3500,finalExtra={}) {
   let part="";
   for(const line of text.split("\n")) {
     const candidate=part?part+"\n"+line:line;
     if(candidate.length>maxLength && part) { await sendMessage(token,chatId,part); part=line; }
     else part=candidate;
   }
-  if(part) await sendMessage(token,chatId,part);
+  if(part) await sendMessage(token,chatId,part,finalExtra);
 }
 
 async function handleStart(message,user,env,startPayload = "") {
@@ -747,15 +749,32 @@ async function handleMainMenu(message,user,env) {
   await sendMessage(env.BOT_TOKEN,message.chat.id,text,mainMenuKeyboard(user.id));
 }
 
-function mainMenuKeyboard(userId) {
-  const id = String(userId);
-  const button = (label, action) => ({ text: label, callback_data: "gm:" + id + ":" + action });
-  return { reply_markup: { inline_keyboard: [
-    [button("💼 Работа", "work"), button("👤 Профиль", "profile")],
-    [button("🛒 Магазин", "shop"), button("🎒 Инвентарь", "inventory")],
-    [button("⚔️ Дуэли", "duels"), button("🏆 Достижения", "achievements")],
-    [button("📊 Топ игроков", "top"), button("❔ Помощь", "help")],
-  ] } };
+async function dispatchCallbackQuery(query, env) {
+  const handlers = [handleMenuCallback, handleDuelCallback, handleStoreCallback];
+  try {
+    for (const handler of handlers) {
+      if (await handler(query, env)) return;
+    }
+    await answerMenuCallback(env.BOT_TOKEN, query.id, "Эта кнопка устарела. Открой меню заново.", true);
+  } catch (error) {
+    console.error("Telegram button callback failed:", error?.message || "Unknown error");
+    try {
+      await answerMenuCallback(env.BOT_TOKEN, query.id, "Не удалось выполнить действие. Попробуй ещё раз.", true);
+    } catch (answerError) {
+      console.error("Could not answer Telegram callback:", answerError?.message || "Unknown error");
+    }
+    const destination = query.message?.chat?.type === "private"
+      ? query.message.chat.id
+      : query.from?.id;
+    if (destination) {
+      try {
+        await sendMessage(env.BOT_TOKEN, destination,
+          "⚠️ <b>Кнопка не выполнилась.</b>\nПопробуй ещё раз. Если ошибка повторяется, напиши создателю @Spamton_BigShot_hahaha.");
+      } catch (sendError) {
+        console.error("Could not send callback error notice:", sendError?.message || "Unknown error");
+      }
+    }
+  }
 }
 
 async function handleMenuCallback(query,env) {
@@ -769,7 +788,7 @@ async function handleMenuCallback(query,env) {
   await answerMenuCallback(env.BOT_TOKEN,query.id,"Открываю…");
   const message = query.message;
   if (!message?.chat?.id) return true;
-  if (message.chat.type !== "private" && ["home","work","profile","shop","inventory"].includes(action)) {
+  if (message.chat.type !== "private" && ["home","profile","shop","inventory"].includes(action)) {
     const groupCommand = action === "work" ? "работать" : action === "home" ? "меню" : action;
     await sendGroupPrivatePrompt({ chat: message.chat, from: query.from },env,groupCommand,groupCommand);
     return true;
@@ -781,9 +800,6 @@ async function handleMenuCallback(query,env) {
     switch (action) {
       case "home":
         await handleMainMenu(fakeMessage,query.from,env);
-        break;
-      case "work":
-        await handleWork(fakeMessage,query.from,env);
         break;
       case "profile":
         await handleProfile(fakeMessage,query.from,env);
@@ -808,9 +824,6 @@ async function handleMenuCallback(query,env) {
       case "help":
         await handleHelp(fakeMessage,env);
         break;
-      case "duels":
-        await showDuelMenu(fakeMessage,query.from,env);
-        break;
       case "duel_bot":
         if (message.chat.type !== "private") {
           await sendGroupPrivatePrompt({ chat: message.chat, from: query.from },env,"дуэль на мечах","дуэль на мечах");
@@ -832,7 +845,12 @@ async function handleMenuCallback(query,env) {
           "👥 <b>Дуэль с игроком</b>\n\nВ групповом чате ответь на сообщение соперника текстом <code>дуэль</code>.\n\n⚠️ Перед принятием вызова оба игрока должны открыть личный чат с ботом и отправить /start.");
         break;
       default:
-        await sendMessage(env.BOT_TOKEN,message.chat.id,"Неизвестная кнопка меню. Отправь /start.");
+        await sendMessage(
+          env.BOT_TOKEN,
+          message.chat.id,
+          "🔄 Эта кнопка из старого меню. Вот актуальная навигация:",
+          mainMenuKeyboard(query.from.id),
+        );
     }
   } catch (error) {
     console.error("Menu callback failed:",error?.message || "Unknown error");
@@ -965,7 +983,12 @@ async function handleTop(message, env) {
 
   const players = result.results || [];
   if (players.length === 0) {
-    await sendMessage(env.BOT_TOKEN, message.chat.id, "🏆 <b>ТОП ИГРОКОВ</b>\nПока игроков нет.");
+    await sendMessage(
+      env.BOT_TOKEN,
+      message.chat.id,
+      "🏆 <b>ТОП ИГРОКОВ</b>\nПока игроков нет.",
+      mainMenuKeyboard(message.from.id),
+    );
     return;
   }
 
@@ -980,6 +1003,7 @@ async function handleTop(message, env) {
     env.BOT_TOKEN,
     message.chat.id,
     "🏆 <b>ТОП ИГРОКОВ GAMEbro</b>\n\n" + lines.join("\n"),
+    mainMenuKeyboard(message.from.id),
   );
 }
 
