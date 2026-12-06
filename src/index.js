@@ -32,9 +32,10 @@ async function handleUpdate(update, env) {
   const command = normalizeCommand(message.text);
   if (!command) return;
 
+  if (command !== "работать" && command !== "фарма" && command !== "профиль" && command !== "мой профиль") return;
   await ensureUser(env.shop_db, message.from);
   if (command === "работать" || command === "фарма") return handleWork(message, message.from, env);
-  if (command === "профиль" || command === "мой профиль") return handleProfile(message, message.from, env);
+  return handleProfile(message, message.from, env);
 }
 
 function normalizeCommand(raw) {
