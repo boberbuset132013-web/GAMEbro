@@ -237,6 +237,7 @@ async function handleUpdate(update, env) {
 
   const daily = await trackDailyLogin(env.shop_db, message.from.id);
   await checkDailyAchievements(env.shop_db, message.from.id, Number(daily?.login_streak || 0), message.chat.id, env);
+  await checkBalanceAchievements(env.shop_db, message.from.id, message.chat.id, env);
 
   if (hasDescription) {
     await handleDescription(message, message.from, env, descriptionText);
@@ -370,7 +371,7 @@ async function handleWork(message, user, env) {
     .run();
 
   const row = await db.prepare(
-    "SELECT balance FROM users WHERE telegram_id = ?",
+    "SELECT balance, work_count FROM users WHERE telegram_id = ?",
   )
     .bind(String(user.id))
     .first();
@@ -389,6 +390,9 @@ async function handleWork(message, user, env) {
       "🌕 +" + formatNumber(bonus) + "🌀\n" +
       "📊 Итого: <b>" + formatNumber(row.balance) + "🌀</b>",
   );
+
+  await checkWorkAchievements(db, user.id, Number(row.work_count || 0), message.chat.id, env);
+  await checkBalanceAchievements(db, user.id, message.chat.id, env);
 }
 
 async function handleProfile(message, user, env) {
@@ -439,6 +443,7 @@ async function handleDescription(message, user, env, rawDescription) {
     .run();
 
   if (!previous?.description) await awardAchievement(env, user.id, "profile_desc_1", message.chat.id);
+  await checkBalanceAchievements(env.shop_db, user.id, message.chat.id, env);
 
   await sendMessage(
     env.BOT_TOKEN,
