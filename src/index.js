@@ -477,11 +477,18 @@ async function checkWorkAchievements(db,userId,count,chatId,env) {
 }
 
 async function checkBalanceAchievements(db,userId,chatId,env) {
-  const row=await db.prepare("SELECT balance FROM users WHERE telegram_id=?").bind(String(userId)).first();
-  let balance=Number(row?.balance||0);
-  for (const item of ACHIEVEMENTS) if (item.metric==="balance" && balance>=item.threshold) {
-    const awarded=await awardAchievement(env,userId,item.id,chatId);
-    if(awarded && item.rewardType==="points") balance+=item.reward;
+  for (let pass=0; pass<ACHIEVEMENTS.length; pass+=1) {
+    const row=await db.prepare("SELECT balance FROM users WHERE telegram_id=?")
+      .bind(String(userId)).first();
+    const balance=Number(row?.balance||0);
+    let awardedAny=false;
+    for (const item of ACHIEVEMENTS) {
+      if (item.metric==="balance" && balance>=item.threshold) {
+        const awarded=await awardAchievement(env,userId,item.id,chatId);
+        if (awarded) awardedAny=true;
+      }
+    }
+    if (!awardedAny) break;
   }
 }
 
