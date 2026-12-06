@@ -24,7 +24,45 @@ const CATALOG = {
   lollipop: { emoji: "🍭", title: "Леденец", description: "−8 минут к перезарядке работы" },
   soda_hat: { emoji: "🧢", title: "Шапка", description: "Работа доступна в 2 раза быстрее и +300 к награде" },
   chef_hat: { emoji: "👨‍🍳", title: "Повар", description: "Съедобные предметы активируют бонус повара; применение еды пока ожидает каталог предметов" },
+  // Обычные предметы из переданного items.py. Эффекты старого бота здесь не предполагаются.
+  bear: { emoji: "🧸", title: "Плюшевый медведь" },
+  coffee: { emoji: "☕", title: "Кофе" },
+  tea: { emoji: "🍵", title: "Чай с щепоткой везения" },
+  chocolate: { emoji: "🍫", title: "Шоколад" },
+  lemonade: { emoji: "🥤", title: "Лимонад" },
+  coin: { emoji: "🪙", title: "Монета удачи" },
+  flashka: { emoji: "💾", title: "Флешка" },
+  energy: { emoji: "⚡", title: "Энергетик" },
+  clover: { emoji: "🍀", title: "Клевер удачи" },
+  laptop: { emoji: "🖥️", title: "Хакерский ноутбук" },
+  milkshake: { emoji: "🥛", title: "Молочный коктейль" },
+  wand: { emoji: "🪄", title: "Волшебная палочка" },
+  heart: { emoji: "❤️", title: "Сердце" },
+  dimentor_tea: { emoji: "🍵", title: "«Чай от Диментора?!»" },
+  dimentor_food_set: { emoji: "🍽️", title: "Комплект еды Диментора" },
+  dimentor_burger: { emoji: "🍔", title: "Бургер Диментора" },
+  dimentor_sandwich: { emoji: "🥪", title: "Бутерброд Диментора" },
+  dimentor_lunch: { emoji: "🍱", title: "Обед Диментора" },
+  dimentor_coffee: { emoji: "☕", title: "Кофе Диментора" },
+  dimentor_chocolate: { emoji: "🍫", title: "Шоколадный Диментор" },
+  spaghetti: { emoji: "🍝", title: "Спагетти от Диментора" },
+  mirror: { emoji: "🪞", title: "Зеркало" },
+  suspicious_eye: { emoji: "👁️", title: "Подозрительно выглядящий глаз" },
+  glasses: { emoji: "👓", title: "Очки" },
+  dice_of_fate: { emoji: "🎲", title: "Кость судьбы" },
+  crystal_ball: { emoji: "🔮", title: "Хрустальный шар" },
+  chaos_potion: { emoji: "🧪", title: "Зелье хаоса" },
+  kfc_wings_box: { emoji: "🍗", title: "Бокс крылышек из КФС" },
+  first_aid_kit: { emoji: "🧰", title: "Аптечка" },
+  yellow_light_jar: { emoji: "🫙", title: "Банка с жёлтым светом" },
+  yellow_light_barrel: { emoji: "🛢️", title: "Бочка с жёлтым светом" },
+  magnet: { emoji: "🧲", title: "Магнит" },
+  pokofon: { emoji: "🎵", title: "Покофон" },
+  golden_coin: { emoji: "🪙", title: "Золотая монетка" },
+  t_488: { emoji: "", title: "t_488" },
+  glitch: { emoji: "", title: "Г▲ИТ4" },
 };
+const PROMO_ELIGIBLE_ITEMS = new Set(["bear", "coffee", "tea", "chocolate", "lemonade"]);
 
 const BASE_SLOTS = 20;
 const VIP_EXTRA_SLOTS = 10;
@@ -534,7 +572,7 @@ export async function redeemPromoReward(db, userId, code, now = Math.floor(Date.
   }
 
   const itemId = String(promo.reward_item || "");
-  if (!CATALOG[itemId]) {
+  if (!PROMO_ELIGIBLE_ITEMS.has(itemId) || !CATALOG[itemId]) {
     return { ok: false, reason: "invalid_reward", message: "Награда этого промокода временно недоступна." };
   }
 

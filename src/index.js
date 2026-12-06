@@ -12,13 +12,7 @@ const WORK_REWARD_MAX = 400;
 const WORK_BONUS = 500;
 const PROMO_SESSION_SECONDS = 5 * 60;
 const DAILY_PROMO_HOUR = 9;
-const DAILY_PROMO_REWARDS = [
-  { itemId: "lollipop", label: "🍭 Леденец — на 8 минут короче перезарядка работы" },
-  { itemId: "medallion", label: "🏅 Медальон — +18% к награде за работу" },
-  { itemId: "soda_hat", label: "🧢 Шапка — работа в 2 раза быстрее и +300🌀" },
-  { itemId: "backpack", label: "🎒 Рюкзак — +7 слотов на 3 дня" },
-  { itemId: "diamond", label: "💎 Алмаз — VIP на 1 день" },
-];
+const DAILY_PROMO_REWARDS = ["bear", "coffee", "tea", "chocolate", "lemonade"];
 
 const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
@@ -259,6 +253,18 @@ async function ensureSchema(db) {
   ).run();
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+  ).run();
+
+  // Remove promo codes from the previous release that awarded perks or upgrades.
+  // Keep the user's existing inventory untouched.
+  await db.prepare(
+    "DELETE FROM promo_redemptions WHERE code IN (" +
+      "SELECT code FROM promo_codes WHERE reward_item IN " +
+      "('diamond','rubber_band','backpack','medallion','lollipop','soda_hat','chef_hat'))",
+  ).run();
+  await db.prepare(
+    "DELETE FROM promo_codes WHERE reward_item IN " +
+      "('diamond','rubber_band','backpack','medallion','lollipop','soda_hat','chef_hat')",
   ).run();
 
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC)").run();
@@ -585,7 +591,7 @@ async function handlePromoSessionInput(message, user, env) {
     await sendMessage(
       env.BOT_TOKEN,
       message.chat.id,
-      "✅ Промокод активирован!\n🎁 Получено: <b>" + escapeHtml(result.item) + "</b>\n🎒 Слот инвентаря: <b>" + result.slot + "</b>.",
+      "✅ Промокод активирован. Предмет добавлен в инвентарь.",
     );
     return true;
   }
@@ -638,12 +644,12 @@ async function maybeGenerateDailyPromos(env) {
     await db.prepare(
       "INSERT OR REPLACE INTO promo_codes (code, reward_item, position, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
     ).bind(code, reward.itemId, index + 1, expiresAt, now).run();
-    dailyCodes.push({ code, label: reward.label });
+    dailyCodes.push({ code });
   }
 
   const announcement = "🎁 <b>Ежедневные промокоды GAMEbro</b>\n\n" +
-    dailyCodes.map((item, index) => (index + 1) + ". <code>" + item.code + "</code> — " + escapeHtml(item.label)).join("\n") +
-    "\n\nКаждый код выдаёт указанный предмет и активируется один раз на игрока. Срок действия — 24 часа.\n" +
+    dailyCodes.map((item, index) => (index + 1) + ". <code>" + item.code + "</code>").join("\n") +
+    "\n\nКаждый код можно активировать один раз. Срок действия — 24 часа.\n" +
     "Ввод: меню → «Ввести промокод».";
   const users = await db.prepare("SELECT telegram_id FROM users").all();
   const ids = (users.results || []).map((row) => row.telegram_id).filter(Boolean);
@@ -666,15 +672,13 @@ async function handleDailyPromoList(message, env) {
   const rows = result.results || [];
   if (!rows.length) {
     await sendMessage(env.BOT_TOKEN, message.chat.id,
-      "🎁 Сегодняшние промокоды ещё не опубликованы. Новые коды появляются ежедневно после 08:00 по времени Тихоокеанского побережья.",
+      "🎁 Сегодняшние промокоды ещё не опубликованы. Новые коды появляются ежедневно после 09:00 по московскому времени.",
       mainMenuKeyboard(message.from.id),
     );
     return;
   }
-  const labels = new Map(DAILY_PROMO_REWARDS.map((item) => [item.itemId, item.label]));
   const lines = rows.map((row, index) =>
-    (index + 1) + ". <code>" + escapeHtml(row.code) + "</code> — " +
-    escapeHtml(labels.get(row.reward_item) || "предмет из каталога"),
+    (index + 1) + ". <code>" + escapeHtml(row.code) + "</code>",
   );
   await sendMessage(
     env.BOT_TOKEN,
