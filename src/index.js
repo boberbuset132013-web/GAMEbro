@@ -29,6 +29,8 @@ const GROUP_START_ACTIONS = Object.freeze({
   my_achievements: { command: "мои ачивки", purpose: "посмотреть полученные достижения" },
   top: { command: "топ", purpose: "посмотреть рейтинг игроков" },
   duel: { command: "дуэль", purpose: "вызвать игрока на дуэль", note: "Отправь команду ответом на сообщение игрока." },
+  duel_stats: { command: "дуэль стата", purpose: "посмотреть свою статистику дуэлей" },
+  duel_top: { command: "топ дуэлей", purpose: "посмотреть рейтинг дуэлей этой группы" },
   duel_bot: { command: "дуэль на мечах", purpose: "сразиться с ботом", location: "в личном чате с GAMEbro" },
   transfer: { command: "передать очки 100", purpose: "передать очки игроку", note: "Ответь на сообщение игрока или укажи его @username." },
   description: { command: "+описание текст", purpose: "изменить описание профиля" },
@@ -1075,6 +1077,8 @@ function getGroupStartActionCode(command,rawText) {
   if (command === "снять перк" || command === "снять") return "remove_perk";
   if (command.startsWith("мои ")) return "my_achievements";
   if (command === "дуэль на мечах") return "duel_bot";
+  if (command === "дуэль стата" || command === "дуэль статистика" || command === "дуэли") return "duel_stats";
+  if (command === "топ дуэлей") return "duel_top";
   if (command.startsWith("дуэль")) return "duel";
   const codes = {
     меню: "menu", работать: "work", фарма: "work",
@@ -1083,7 +1087,7 @@ function getGroupStartActionCode(command,rawText) {
     промокод: "promo", "промокоды дня": "daily",
     ачивки: "achievements", ачивка: "achievements", достижения: "achievements",
     "мои ачивки": "my_achievements", "мои достижения": "my_achievements",
-    топ: "top", "топ бота": "top",
+    топ: "top", "топ бота": "top", "топ дуэлей": "duel_top",
     profile: "profile", shop: "shop", inventory: "inventory",
     achievements: "achievements", my_achievements: "my_achievements",
     top: "top", daily_promos: "daily",
@@ -1449,7 +1453,9 @@ async function handleMenuCallback(query,env) {
     const groupCommand = action === "promo" ? "промокод"
       : action === "daily_promos" ? "промокоды дня"
       : action === "duel_bot" ? "дуэль на мечах"
-      : action === "duels" || action.startsWith("duel_") ? "дуэль"
+      : action === "duel_stats" ? "дуэль стата"
+      : action === "duel_top" ? "топ дуэлей"
+      : action === "duels" || action === "duel_player" ? "дуэль"
       : action === "home" ? "меню" : action;
     await sendGroupPrivatePrompt(
       { chat: message.chat, from: query.from, editMessageId: message.message_id },
