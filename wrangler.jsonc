@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "mybot",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-06",
+  "workers_dev": true,
+  "keep_vars": true,
+  "d1_databases": [
+    {
+      "binding": "shop_db",
+      "database_name": "shop-db"
+    }
+  ]
+}
