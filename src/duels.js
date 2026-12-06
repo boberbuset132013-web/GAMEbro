@@ -147,6 +147,10 @@ async function handleInviteCallback(query, env) {
     return;
   }
 
+  if (choice !== "accept" && choice !== "decline") {
+    await answerCallback(env.BOT_TOKEN, query.id, "Неизвестное действие.", true);
+    return;
+  }
   if (choice === "decline") {
     await env.shop_db.prepare("UPDATE duel_invites SET status = 'declined' WHERE invite_id = ?").bind(inviteId).run();
     await editTelegram(env.BOT_TOKEN, invite.chat_id, query.message.message_id,
@@ -157,6 +161,14 @@ async function handleInviteCallback(query, env) {
 
   if (await findBusyPlayer(env.shop_db, invite.from_id) || await findBusyPlayer(env.shop_db, invite.to_id)) {
     await answerCallback(env.BOT_TOKEN, query.id, "Один из игроков уже занят.", true);
+    return;
+  }
+
+  const claimed = await env.shop_db.prepare(
+    "UPDATE duel_invites SET status = 'accepting' WHERE invite_id = ? AND status = 'pending' AND expires_at > ?",
+  ).bind(inviteId, now).run();
+  if (Number(claimed.meta?.changes || 0) === 0) {
+    await answerCallback(env.BOT_TOKEN, query.id, "Приглашение уже было обработано.", true);
     return;
   }
 
@@ -364,6 +376,7 @@ function applyAction(state, player, action) {
 
   const missChance = Math.max(0, 0.25 + (state[enemy + "_shield"] ? 0.15 : 0) - (state[player + "_hit_bonus"] || 0));
   state[player + "_hit_bonus"] = 0;
+  state[player + "_shield"] = false;
   if (Math.random() < missChance) {
     return { ok: true, text: "💨 Атака не попала." };
   }
@@ -453,8 +466,8 @@ async function sendStats(env, chatId, userId) {
   ).bind(String(chatId), String(userId)).first();
   await sendTelegram(env.BOT_TOKEN, "sendMessage", {
     chat_id: chatId,
-    text: "Твоя статистика дуэлей: " + Number(row?.wins || 0) + " побед 👑 / " +
-      Number(row?.losses || 0) + " поражений.",
+    text: "Твоя статистика дуэлей: " + Number(row?.losses || 0) + " L 💀 / " +
+      Number(row?.wins || 0) + " W 👑.",
   });
 }
 
