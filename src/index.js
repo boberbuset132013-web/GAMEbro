@@ -404,6 +404,9 @@ async function handleProfile(message, user, env) {
     .first();
 
   if (!row) throw new Error("Player profile was not found.");
+  const achievementStats = await env.shop_db.prepare(
+    "SELECT COUNT(*) AS total FROM user_achievements WHERE telegram_id = ?",
+  ).bind(String(user.id)).first();
 
   const isCreator = env.CREATOR_TELEGRAM_ID &&
     String(env.CREATOR_TELEGRAM_ID) === String(user.id);
@@ -420,7 +423,8 @@ async function handleProfile(message, user, env) {
     "💠 Голд: <b>" + formatGold(row.gold) + "</b>\n" +
     "🏅 Экипировано: " + equipped + "\n" +
     "🧰 Работ: <b>" + formatNumber(row.work_count) + "</b> | Передач: <b>" + formatNumber(row.transfer_count) + "</b>\n" +
-    "🔥 Серия входов: <b>" + formatNumber(row.login_streak) + " дн.</b>\n\n" +
+    "🔥 Серия входов: <b>" + formatNumber(row.login_streak) + " дн.</b>\n" +
+    "🏆 Достижения: <b>" + formatNumber(achievementStats?.total || 0) + "/" + ACHIEVEMENTS.length + "</b>\n\n" +
     "📝 <i>" + description + "</i>";
 
   await sendMessage(env.BOT_TOKEN, message.chat.id, profile);
@@ -540,12 +544,21 @@ async function handleAchievements(message,env,onlyEarned) {
     await sendMessage(env.BOT_TOKEN,message.chat.id,"🏆 У тебя пока нет достижений (0/"+ACHIEVEMENTS.length+").");
     return;
   }
-  const rows=selected.map((item)=>{
-    const mark=earned.has(item.id)?"✅":"▫️";
-    const reward=item.rewardType==="points"?" · +"+formatNumber(item.reward)+"🌀":
-      item.rewardType==="gold"?" · +"+formatNumber(item.reward)+" голд":"";
-    return mark+" "+item.emoji+" <b>"+escapeHtml(item.name)+"</b> — <i>"+escapeHtml(item.description)+"</i>"+reward;
-  });
+  const grouped=new Map();
+  for(const item of selected) {
+    if(!grouped.has(item.category)) grouped.set(item.category,[]);
+    grouped.get(item.category).push(item);
+  }
+  const rows=[];
+  for(const [category,items] of grouped) {
+    rows.push("<b>"+escapeHtml(category)+"</b>");
+    for(const item of items) {
+      const mark=earned.has(item.id)?"✅":"▫️";
+      const reward=item.rewardType==="points"?" · +"+formatNumber(item.reward)+"🌀":
+        item.rewardType==="gold"?" · +"+formatNumber(item.reward)+" голд":"";
+      rows.push(mark+" "+item.emoji+" <b>"+escapeHtml(item.name)+"</b> — <i>"+escapeHtml(item.description)+"</i>"+reward);
+    }
+  }
   const heading=onlyEarned?"🏆 <b>ТВОИ ДОСТИЖЕНИЯ ("+earned.size+"/"+ACHIEVEMENTS.length+")</b>\n\n":
     "🏆 <b>ДОСТИЖЕНИЯ GAMEbro ("+earned.size+"/"+ACHIEVEMENTS.length+")</b>\n\n";
   await sendChunkedMessage(env.BOT_TOKEN,message.chat.id,heading+rows.join("\n"));
