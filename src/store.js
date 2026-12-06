@@ -1,7 +1,7 @@
 const POINT_PRODUCTS = {
   gold_bit: { title: "0.1 голды", price: 1000, bits: 1 },
   gold: { title: "1.0 голды", price: 10000, bits: 10 },
-  gold10: { title: "10.0 голды", price: 90000, bits: 100 },
+  gold10: { title: "10.0 голды", price: 100000, bits: 100 },
 };
 
 const GOLD_PRODUCTS = {
@@ -308,13 +308,13 @@ async function showPage(env, chatId, userId, page, messageId = null) {
       "👑 VIP: " + (permanentVip ? "навсегда" : tempVip ? "активен до " + new Date(Number(user.vip_until) * 1000).toLocaleDateString("ru-RU") : "нет") + "\n" +
       "☑️ Синяя галочка: " + (check ? "есть" : "нет") + "\n\n" +
       "💰 <b>Обмен очков на голду</b>\n" +
-      "0,1 голды — 1 000🌀\n1 голда — 10 000🌀\n10 голды — 90 000🌀 (−10%)\n\n" +
+      "0,1 голды — 1 000🌀\n1 голда — 10 000🌀\n10 голды — 100 000🌀\n\n" +
       "👑 VIP — 120 голды\n☑️ Синяя галочка — 500 голды\n\n" +
       "📦 Старые наборы и ящики перечислены на странице «Архивные наборы и ящики». Покупки пока отключены: для точного состава не хватает исходного <code>items.py</code>.";
     keyboard = [
       [btn("💰 +0,1 голды (1 000)", buyData(userId, "gold_bit"))],
       [btn("💰 +1 голда (10 000)", buyData(userId, "gold"))],
-      [btn("💰 +10 голды (90 000)", buyData(userId, "gold10"))],
+      [btn("💰 +10 голды (100 000)", buyData(userId, "gold10"))],
       [btn("👑 VIP (120 голды)", buyData(userId, "vip"))],
       [btn("☑️ Синяя галочка (500 голды)", buyData(userId, "blue_check"))],
       [btn("💰 Лимитки", pageData(userId, "limits")), btn("🏅 Перки", pageData(userId, "perks"))],
