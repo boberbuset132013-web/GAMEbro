@@ -1,0 +1,537 @@
+const POINT_PRODUCTS = {
+  gold_bit: { title: "0.1 голды", price: 1000, bits: 1 },
+  gold: { title: "1.0 голды", price: 10000, bits: 10 },
+  gold10: { title: "10.0 голды", price: 90000, bits: 100 },
+};
+
+const GOLD_PRODUCTS = {
+  vip: { title: "VIP", price: 1200, permanent: true },
+  blue_check: { title: "Синяя галочка", price: 5000 },
+  diamond: { title: "Алмаз", price: 35, item: true },
+  rubber_band: { title: "Резинка", price: 30, item: true },
+  backpack: { title: "Рюкзак", price: 20, item: true },
+  medallion: { title: "Медальон", price: 15, item: true, perk: true },
+  lollipop: { title: "Леденец", price: 25, item: true, perk: true },
+  soda_hat: { title: "Шапка", price: 38, item: true, perk: true },
+  chef_hat: { title: "Повар", price: 32, item: true, perk: true },
+};
+
+const CATALOG = {
+  diamond: { emoji: "💎", title: "Алмаз", description: "VIP на 1 день" },
+  rubber_band: { emoji: "🩹", title: "Резинка", description: "3 дня защиты от негативных эффектов (эффекты старых режимов пока не подключены)" },
+  backpack: { emoji: "🎒", title: "Рюкзак", description: "+7 слотов на 3 дня" },
+  medallion: { emoji: "🏅", title: "Медальон", description: "+18% к наградам" },
+  lollipop: { emoji: "🍭", title: "Леденец", description: "−8 минут к перезарядке работы" },
+  soda_hat: { emoji: "🧢", title: "Шапка", description: "Работа доступна в 2 раза быстрее и +300 к награде" },
+  chef_hat: { emoji: "👨‍🍳", title: "Повар", description: "Съедобные предметы активируют бонус повара; применение еды пока ожидает каталог предметов" },
+};
+
+const BASE_SLOTS = 20;
+const VIP_EXTRA_SLOTS = 10;
+const BACKPACK_EXTRA_SLOTS = 7;
+
+export async function ensureStoreSchema(db) {
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS inventory (" +
+      "telegram_id TEXT NOT NULL, slot INTEGER NOT NULL, item_id TEXT NOT NULL, " +
+      "uses_left INTEGER, expires_at INTEGER, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+      "PRIMARY KEY (telegram_id, slot))",
+  ).run();
+
+  await db.prepare(
+    "CREATE TABLE IF NOT EXISTS user_perks (" +
+      "telegram_id TEXT NOT NULL, perk_id TEXT NOT NULL, " +
+      "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+      "PRIMARY KEY (telegram_id, perk_id))",
+  ).run();
+
+  const info = await db.prepare("PRAGMA table_info(users)").all();
+  const existing = new Set((info.results || []).map((column) => column.name));
+  const additions = [
+    ["vip_permanent", "INTEGER NOT NULL DEFAULT 0"],
+    ["vip_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["blue_check", "INTEGER NOT NULL DEFAULT 0"],
+    ["backpack_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["rubber_band_until", "INTEGER NOT NULL DEFAULT 0"],
+  ];
+  for (const [name, definition] of additions) {
+    if (!existing.has(name)) {
+      await db.prepare("ALTER TABLE users ADD COLUMN " + name + " " + definition).run();
+    }
+  }
+
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory(telegram_id, slot)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_user_perks_user ON user_perks(telegram_id)").run();
+}
+
+export function isStoreMessage(text) {
+  const value = String(text || "").trim().toLowerCase();
+  return value === "магазин" || value === "/shop" || value === "инвентарь" ||
+    value === "снять перк" || value === "снять" ||
+    /^использовать предмет(?:\s+\d+)?$/.test(value);
+}
+
+export async function handleStoreMessage(message, env) {
+  const text = String(message?.text || "").trim();
+  const normalized = text.toLowerCase();
+  if (!isStoreMessage(text)) return false;
+
+  if (message.chat?.type !== "private") {
+    await sendTelegram(env.BOT_TOKEN, "sendMessage", {
+      chat_id: message.chat.id,
+      text: "🛒 Магазин и инвентарь доступны в личных сообщениях с ботом.",
+    });
+    return true;
+  }
+
+  await ensureStoreSchema(env.shop_db);
+  const userId = String(message.from.id);
+  await ensureStoreUser(env.shop_db, message.from);
+
+  if (normalized === "магазин" || normalized === "/shop") {
+    await showPage(env, message.chat.id, userId, "shop");
+    return true;
+  }
+  if (normalized === "инвентарь") {
+    await showPage(env, message.chat.id, userId, "inventory");
+    return true;
+  }
+  if (normalized === "снять перк" || normalized === "снять") {
+    await unequipPerk(env, message.chat.id, userId);
+    return true;
+  }
+
+  const match = normalized.match(/^использовать предмет\s+(\d+)$/);
+  if (!match) {
+    await sendTelegram(env.BOT_TOKEN, "sendMessage", {
+      chat_id: message.chat.id,
+      text: "Использование: использовать предмет N",
+    });
+    return true;
+  }
+
+  await useInventoryItem(env, message.chat.id, userId, Number(match[1]));
+  return true;
+}
+
+export async function handleStoreCallback(query, env) {
+  const data = String(query?.data || "");
+  if (!data.startsWith("gb:")) return false;
+
+  await ensureStoreSchema(env.shop_db);
+  const userId = String(query.from?.id || "");
+  const parts = data.split(":");
+  const ownerId = parts[2];
+  if (!ownerId || ownerId !== userId) {
+    await answerCallback(env.BOT_TOKEN, query.id, "Это меню другого игрока.", true);
+    return true;
+  }
+
+  const action = parts[1];
+  if (action === "page") {
+    await showPage(env, query.message.chat.id, userId, parts[3] || "shop", query.message.message_id);
+    await answerCallback(env.BOT_TOKEN, query.id);
+    return true;
+  }
+  if (action === "buy") {
+    const result = await buyProduct(env.shop_db, userId, parts[3]);
+    await answerCallback(env.BOT_TOKEN, query.id, result.message, !result.ok);
+    const page = result.page || "shop";
+    await showPage(env, query.message.chat.id, userId, page, query.message.message_id);
+    return true;
+  }
+  if (action === "use") {
+    const result = await useInventoryItem(env, query.message.chat.id, userId, Number(parts[3]), true);
+    await answerCallback(env.BOT_TOKEN, query.id, result || "Готово.");
+    await showPage(env, query.message.chat.id, userId, "inventory", query.message.message_id);
+    return true;
+  }
+  if (action === "unequip") {
+    const result = await unequipPerk(env, query.message.chat.id, userId, true);
+    await answerCallback(env.BOT_TOKEN, query.id, result || "Готово.");
+    await showPage(env, query.message.chat.id, userId, "perks", query.message.message_id);
+    return true;
+  }
+
+  await answerCallback(env.BOT_TOKEN, query.id, "Неизвестное действие.", true);
+  return true;
+}
+
+async function ensureStoreUser(db, user) {
+  const displayName = [user.first_name, user.last_name].filter(Boolean).join(" ").slice(0, 100) || "Игрок";
+  await db.prepare(
+    "INSERT OR IGNORE INTO users (telegram_id, username, display_name) VALUES (?, ?, ?)",
+  ).bind(String(user.id), user.username || null, displayName).run();
+}
+
+async function showPage(env, chatId, userId, page, messageId = null) {
+  const db = env.shop_db;
+  const user = await getStoreUser(db, userId);
+  const balance = formatNumber(user.balance);
+  const goldBits = Number(user.gold_bits || 0);
+  const gold = (goldBits / 10).toFixed(1).replace(".", ",");
+  const capacity = await getCapacity(db, userId);
+  let text = "";
+  let keyboard = [];
+
+  if (page === "limits") {
+    text = "💰 <b>ЛИМИТКИ</b>\n\n" +
+      "💎 Алмаз — 3,5 голды\nVIP на 1 день\n\n" +
+      "🩹 Резинка — 3,0 голды\nЗащита от негативных эффектов на 3 дня\n\n" +
+      "🎒 Рюкзак — 2,0 голды\n+7 слотов на 3 дня\n\n" +
+      "Покупки добавляются в инвентарь.";
+    keyboard = [
+      [btn("💎 Алмаз (3,5)", buyData(userId, "diamond")), btn("🩹 Резинка (3,0)", buyData(userId, "rubber_band"))],
+      [btn("🎒 Рюкзак (2,0)", buyData(userId, "backpack"))],
+      [btn("⬅️ Магазин", pageData(userId, "shop")), btn("🎒 Инвентарь", pageData(userId, "inventory"))],
+    ];
+  } else if (page === "perks") {
+    text = "🏅 <b>ПЕРКИ</b>\n\n" +
+      "🏅 Медальон — 1,5 голды\n+18% к наградам\n\n" +
+      "🍭 Леденец — 2,5 голды\n−8 минут к перезарядке работы\n\n" +
+      "🧢 Шапка — 3,8 голды\nРабота в 2 раза быстрее и +300 к награде\n\n" +
+      "👨‍🍳 Повар — 3,2 голды\nБонус за использование еды (ожидает восстановления каталога предметов).\n\n" +
+      "Можно экипировать только один перк.";
+    keyboard = [
+      [btn("🏅 Медальон", buyData(userId, "medallion")), btn("🍭 Леденец", buyData(userId, "lollipop"))],
+      [btn("🧢 Шапка", buyData(userId, "soda_hat")), btn("👨‍🍳 Повар", buyData(userId, "chef_hat"))],
+      [btn("🎽 Мои перки", pageData(userId, "perks_owned"))],
+      [btn("⬅️ Магазин", pageData(userId, "shop")), btn("🎒 Инвентарь", pageData(userId, "inventory"))],
+    ];
+  } else if (page === "perks_owned") {
+    const owned = await db.prepare("SELECT perk_id FROM user_perks WHERE telegram_id = ? ORDER BY created_at")
+      .bind(userId).all();
+    const active = user.equipped_item || "";
+    const ownedIds = (owned.results || []).map((row) => row.perk_id);
+    text = "🎽 <b>МОИ ПЕРКИ</b>\n\n" +
+      (ownedIds.length ? ownedIds.map((id) =>
+        (id === active ? "✅ " : "▪️ ") + itemLabel(id) + (id === active ? " — экипирован" : "")
+      ).join("\n") : "Пока нет купленных перков.") +
+      "\n\nНадеть: <code>использовать предмет N</code>\nСнять: <code>снять перк</code>";
+    keyboard = [
+      [btn("⬅️ Перки", pageData(userId, "perks")), btn("🎒 Инвентарь", pageData(userId, "inventory"))],
+      [btn("Снять экипировку", "gb:unequip:" + userId)],
+    ];
+  } else if (page === "inventory") {
+    const rows = await db.prepare(
+      "SELECT slot, item_id, uses_left, expires_at FROM inventory WHERE telegram_id = ? ORDER BY slot",
+    ).bind(userId).all();
+    const occupied = new Map((rows.results || []).map((row) => [Number(row.slot), row]));
+    const lines = ["🎒 <b>ТВОЙ ИНВЕНТАРЬ</b> (" + occupied.size + "/" + capacity + ")"];
+    for (let slot = 1; slot <= capacity; slot += 1) {
+      const row = occupied.get(slot);
+      if (!row) {
+        lines.push(slot + ". (пусто)");
+      } else {
+        let suffix = "";
+        if (row.uses_left !== null && row.uses_left !== undefined) suffix = " (" + row.uses_left + " использ.)";
+        lines.push(slot + ". " + escapeHtml(itemLabel(row.item_id)) + suffix);
+        keyboard.push([btn("Использовать слот " + slot, "gb:use:" + userId + ":" + slot)]);
+      }
+    }
+    if (!occupied.size) lines.push("\nПока пусто. Открой магазин, чтобы получить предметы.");
+    text = lines.join("\n");
+    keyboard.push([btn("🛒 Магазин", pageData(userId, "shop")), btn("🏅 Перки", pageData(userId, "perks"))]);
+  } else {
+    const permanentVip = Number(user.vip_permanent || 0) === 1;
+    const tempVip = Number(user.vip_until || 0) > Math.floor(Date.now() / 1000);
+    const check = Number(user.blue_check || 0) === 1;
+    text = "🛒 <b>МАГАЗИН GAMEbro 1.0.0</b>\n\n" +
+      "💰 Баланс: <b>" + balance + "🌀</b>\n" +
+      "💠 Голда: <b>" + gold + "</b> (" + goldBits + " кусочков)\n" +
+      "👑 VIP: " + (permanentVip ? "навсегда" : tempVip ? "активен до " + new Date(Number(user.vip_until) * 1000).toLocaleDateString("ru-RU") : "нет") + "\n" +
+      "☑️ Синяя галочка: " + (check ? "есть" : "нет") + "\n\n" +
+      "💰 <b>Обмен очков на голду</b>\n" +
+      "0,1 голды — 1 000🌀\n1 голда — 10 000🌀\n10 голды — 90 000🌀 (−10%)\n\n" +
+      "👑 VIP — 120 голды\n☑️ Синяя галочка — 500 голды\n\n" +
+      "Подарки и наборы старого магазина пока скрыты: архив ссылается на отсутствующий <code>items.py</code>, поэтому точные составы предметов не подтверждены.";
+    keyboard = [
+      [btn("💰 +0,1 голды (1 000)", buyData(userId, "gold_bit"))],
+      [btn("💰 +1 голда (10 000)", buyData(userId, "gold"))],
+      [btn("💰 +10 голды (90 000)", buyData(userId, "gold10"))],
+      [btn("👑 VIP (120 голды)", buyData(userId, "vip"))],
+      [btn("☑️ Синяя галочка (500 голды)", buyData(userId, "blue_check"))],
+      [btn("💰 Лимитки", pageData(userId, "limits")), btn("🏅 Перки", pageData(userId, "perks"))],
+      [btn("🎒 Инвентарь", pageData(userId, "inventory"))],
+    ];
+  }
+
+  const payload = {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
+    reply_markup: { inline_keyboard: keyboard },
+  };
+  if (messageId) {
+    payload.message_id = messageId;
+    try {
+      await sendTelegram(env.BOT_TOKEN, "editMessageText", payload);
+      return;
+    } catch (error) {
+      if (!String(error?.message || "").includes("message is not modified")) throw error;
+    }
+  } else {
+    await sendTelegram(env.BOT_TOKEN, "sendMessage", payload);
+  }
+}
+
+async function buyProduct(db, userId, sku) {
+  const pointProduct = POINT_PRODUCTS[sku];
+  if (pointProduct) {
+    const result = await db.prepare(
+      "UPDATE users SET balance = balance - ?, gold_bits = gold_bits + ?, " +
+      "gold = (gold_bits + ?) / 10.0 WHERE telegram_id = ? AND balance >= ?",
+    ).bind(pointProduct.price, pointProduct.bits, pointProduct.bits, userId, pointProduct.price).run();
+    if (Number(result.meta?.changes || 0) === 0) {
+      return { ok: false, message: "Не хватает очков: нужно " + formatNumber(pointProduct.price) + "🌀.", page: "shop" };
+    }
+    return { ok: true, message: "Куплено: +" + pointProduct.bits / 10 + " голды.", page: "shop" };
+  }
+
+  const product = GOLD_PRODUCTS[sku];
+  if (!product) return { ok: false, message: "Товар не найден.", page: "shop" };
+
+  const user = await getStoreUser(db, userId);
+  if (sku === "vip" && Number(user.vip_permanent || 0) === 1) {
+    return { ok: false, message: "VIP уже куплен.", page: "shop" };
+  }
+  if (sku === "blue_check" && Number(user.blue_check || 0) === 1) {
+    return { ok: false, message: "Синяя галочка уже есть.", page: "shop" };
+  }
+  if (product.item) {
+    if (product.perk) {
+      const owned = await db.prepare("SELECT 1 AS yes FROM user_perks WHERE telegram_id = ? AND perk_id = ?")
+        .bind(userId, sku).first();
+      if (owned) return { ok: false, message: "Этот перк уже куплен.", page: "perks" };
+    }
+    const slot = await firstFreeSlot(db, userId);
+    if (!slot) return { ok: false, message: "Инвентарь полон. Освободи слот или активируй рюкзак.", page: "inventory" };
+
+    const statements = [
+      db.prepare(
+        "UPDATE users SET gold_bits = gold_bits - ?, gold = MAX(0, (gold_bits - ?) / 10.0) " +
+        "WHERE telegram_id = ? AND gold_bits >= ?",
+      ).bind(product.price, product.price, userId, product.price),
+      db.prepare(
+        "INSERT INTO inventory (telegram_id, slot, item_id) " +
+        "SELECT ?, ?, ? WHERE changes() > 0",
+      ).bind(userId, slot, sku),
+    ];
+    if (product.perk) {
+      statements.push(db.prepare(
+        "INSERT INTO user_perks (telegram_id, perk_id) " +
+        "SELECT ?, ? WHERE changes() > 0",
+      ).bind(userId, sku));
+    }
+    try {
+      const results = await db.batch(statements);
+      if (Number(results[0]?.meta?.changes || 0) === 0 || Number(results[1]?.meta?.changes || 0) === 0) {
+        return { ok: false, message: "Недостаточно голды или слот уже занят.", page: product.perk ? "perks" : "limits" };
+      }
+    } catch {
+      return { ok: false, message: "Покупка не прошла. Баланс не списан.", page: product.perk ? "perks" : "limits" };
+    }
+    return { ok: true, message: "Куплено: " + itemLabel(sku) + " → слот " + slot + ".", page: product.perk ? "perks" : "limits" };
+  }
+
+  let sql = "UPDATE users SET gold_bits = gold_bits - ?, gold = MAX(0, (gold_bits - ?) / 10.0)";
+  if (sku === "vip") sql += ", vip_permanent = 1";
+  if (sku === "blue_check") sql += ", blue_check = 1";
+  sql += " WHERE telegram_id = ? AND gold_bits >= ?";
+  const result = await db.prepare(sql).bind(product.price, product.price, userId, product.price).run();
+  if (Number(result.meta?.changes || 0) === 0) {
+    return { ok: false, message: "Не хватает голды: нужно " + (product.price / 10).toFixed(1) + ".", page: "shop" };
+  }
+  return { ok: true, message: "Покупка завершена: " + product.title + ".", page: "shop" };
+}
+
+async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
+  if (!Number.isInteger(slot) || slot < 1) {
+    if (!fromButton) await sendTelegram(env.BOT_TOKEN, "sendMessage", { chat_id: chatId, text: "Укажи номер слота: использовать предмет N" });
+    return "Неверный номер слота.";
+  }
+  const db = env.shop_db;
+  const row = await db.prepare("SELECT item_id FROM inventory WHERE telegram_id = ? AND slot = ?")
+    .bind(userId, slot).first();
+  if (!row) {
+    if (!fromButton) await sendTelegram(env.BOT_TOKEN, "sendMessage", { chat_id: chatId, text: "В этом слоте нет предмета." });
+    return "В этом слоте нет предмета.";
+  }
+
+  const item = row.item_id;
+  const user = await getStoreUser(db, userId);
+  const now = Math.floor(Date.now() / 1000);
+
+  if (CATALOG[item]?.description && CATALOG[item].description.startsWith("+7 слотов")) {
+    if (Number(user.backpack_until || 0) > now) {
+      return await replyUseError(env, chatId, fromButton, "Рюкзак уже активен.");
+    }
+    const changed = await db.batch([
+      db.prepare("UPDATE users SET backpack_until = MAX(backpack_until, ?) + 259200 WHERE telegram_id = ?")
+        .bind(now, userId),
+      db.prepare("DELETE FROM inventory WHERE telegram_id = ? AND slot = ?").bind(userId, slot),
+    ]);
+    if (!Number(changed[0]?.meta?.changes || 0)) return "Не удалось активировать рюкзак.";
+    if (!fromButton) await sendTelegram(env.BOT_TOKEN, "sendMessage", { chat_id: chatId, text: "🎒 Рюкзак активирован: +7 слотов на 3 дня." });
+    return "Рюкзак активирован: +7 слотов на 3 дня.";
+  }
+
+  if (item === "diamond") {
+    if (Number(user.vip_permanent || 0) === 1) return await replyUseError(env, chatId, fromButton, "У тебя уже постоянный VIP.");
+    await db.batch([
+      db.prepare("UPDATE users SET vip_until = MAX(vip_until, ?) + 86400 WHERE telegram_id = ?").bind(now, userId),
+      db.prepare("DELETE FROM inventory WHERE telegram_id = ? AND slot = ?").bind(userId, slot),
+    ]);
+    if (!fromButton) await sendTelegram(env.BOT_TOKEN, "sendMessage", { chat_id: chatId, text: "💎 VIP активирован на 1 день." });
+    return "VIP активирован на 1 день.";
+  }
+
+  if (CATALOG[item]?.description && CATALOG[item].description.startsWith("+18%")) {
+    return await equipPerk(env, chatId, userId, slot, item, fromButton);
+  }
+  if (item === "lollipop" || item === "soda_hat" || item === "chef_hat") {
+    return await equipPerk(env, chatId, userId, slot, item, fromButton);
+  }
+
+  return await replyUseError(
+    env, chatId, fromButton,
+    "Эффект этого старого предмета пока не подключён. Предмет оставлен в инвентаре и не потрачен.",
+  );
+}
+
+async function equipPerk(env, chatId, userId, slot, item, fromButton) {
+  const db = env.shop_db;
+  const owned = await db.prepare("SELECT 1 AS yes FROM user_perks WHERE telegram_id = ? AND perk_id = ?")
+    .bind(userId, item).first();
+  if (!owned) return await replyUseError(env, chatId, fromButton, "Этот перк не числится купленным.");
+  const user = await getStoreUser(db, userId);
+  const old = String(user.equipped_item || "");
+  if (old === item) return await replyUseError(env, chatId, fromButton, "Этот перк уже экипирован.");
+
+  const statements = [
+    db.prepare("UPDATE users SET equipped_item = ? WHERE telegram_id = ?").bind(item, userId),
+  ];
+  if (old && await hasOwnedPerk(db, userId, old)) {
+    statements.push(db.prepare("UPDATE inventory SET item_id = ?, uses_left = NULL, expires_at = NULL WHERE telegram_id = ? AND slot = ?")
+      .bind(old, userId, slot));
+  } else {
+    statements.push(db.prepare("DELETE FROM inventory WHERE telegram_id = ? AND slot = ?").bind(userId, slot));
+  }
+  await db.batch(statements);
+  const message = "Экипировано: " + itemLabel(item) + (old ? "\nСнят: " + itemLabel(old) : "");
+  if (!fromButton) await sendTelegram(env.BOT_TOKEN, "sendMessage", { chat_id: chatId, text: message });
+  return message;
+}
+
+async function unequipPerk(env, chatId, userId, fromButton = false) {
+  const db = env.shop_db;
+  const user = await getStoreUser(db, userId);
+  const current = String(user.equipped_item || "");
+  if (!current) {
+    if (!fromButton) await sendTelegram(env.BOT_TOKEN, "sendMessage", { chat_id: chatId, text: "Сейчас перк не экипирован." });
+    return "Сейчас перк не экипирован.";
+  }
+  const slot = await firstFreeSlot(db, userId);
+  if (!slot) {
+    if (!fromButton) await sendTelegram(env.BOT_TOKEN, "sendMessage", { chat_id: chatId, text: "Нет свободного слота для снятого перка." });
+    return "Нет свободного слота для снятого перка.";
+  }
+  const results = await db.batch([
+    db.prepare("UPDATE users SET equipped_item = '' WHERE telegram_id = ? AND equipped_item = ?").bind(userId, current),
+    db.prepare("INSERT INTO inventory (telegram_id, slot, item_id) SELECT ?, ?, ? WHERE changes() > 0")
+      .bind(userId, slot, current),
+  ]);
+  const message = Number(results[1]?.meta?.changes || 0) ? "Перк снят: " + itemLabel(current) + " → слот " + slot + "." : "Не удалось снять перк.";
+  if (!fromButton) await sendTelegram(env.BOT_TOKEN, "sendMessage", { chat_id: chatId, text: message });
+  return message;
+}
+
+async function replyUseError(env, chatId, fromButton, message) {
+  if (!fromButton) await sendTelegram(env.BOT_TOKEN, "sendMessage", { chat_id: chatId, text: message });
+  return message;
+}
+
+async function hasOwnedPerk(db, userId, perkId) {
+  return Boolean(await db.prepare("SELECT 1 AS yes FROM user_perks WHERE telegram_id = ? AND perk_id = ?")
+    .bind(userId, perkId).first());
+}
+
+async function getStoreUser(db, userId) {
+  const user = await db.prepare(
+    "SELECT telegram_id, balance, gold, gold_bits, equipped_item, vip_permanent, vip_until, " +
+    "blue_check, backpack_until, rubber_band_until FROM users WHERE telegram_id = ?",
+  ).bind(userId).first();
+  if (!user) throw new Error("Player profile does not exist.");
+  return user;
+}
+
+async function getCapacity(db, userId) {
+  const user = await getStoreUser(db, userId);
+  const now = Math.floor(Date.now() / 1000);
+  const vip = Number(user.vip_permanent || 0) === 1 || Number(user.vip_until || 0) > now;
+  const backpack = Number(user.backpack_until || 0) > now;
+  return BASE_SLOTS + (vip ? VIP_EXTRA_SLOTS : 0) + (backpack ? BACKPACK_EXTRA_SLOTS : 0);
+}
+
+async function firstFreeSlot(db, userId) {
+  const capacity = await getCapacity(db, userId);
+  const result = await db.prepare("SELECT slot FROM inventory WHERE telegram_id = ? ORDER BY slot")
+    .bind(userId).all();
+  const used = new Set((result.results || []).map((row) => Number(row.slot)));
+  for (let slot = 1; slot <= capacity; slot += 1) {
+    if (!used.has(slot)) return slot;
+  }
+  return null;
+}
+
+function itemLabel(itemId) {
+  const item = CATALOG[itemId];
+  if (item) return item.emoji + " " + item.title;
+  return "📦 " + String(itemId).replace(/_/g, " ");
+}
+
+function btn(text, callback_data) {
+  return { text, callback_data };
+}
+function pageData(userId, page) {
+  return "gb:page:" + userId + ":" + page;
+}
+function buyData(userId, sku) {
+  return "gb:buy:" + userId + ":" + sku;
+}
+
+async function sendTelegram(token, method, payload) {
+  const response = await fetch("https://api.telegram.org/bot" + token + "/" + method, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error("Telegram returned an unreadable response.");
+  }
+  if (!response.ok || result?.ok !== true) {
+    throw new Error("Telegram " + method + " failed: " + (result?.description || response.status));
+  }
+  return result.result;
+}
+
+async function answerCallback(token, callbackId, text = "", alert = false) {
+  await sendTelegram(token, "answerCallbackQuery", {
+    callback_query_id: callbackId,
+    text: String(text).slice(0, 190),
+    show_alert: Boolean(alert),
+  });
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[char]);
+}
+function formatNumber(value) {
+  return Number(value || 0).toLocaleString("ru-RU");
+}
