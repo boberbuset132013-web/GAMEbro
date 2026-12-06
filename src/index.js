@@ -156,9 +156,10 @@ async function setupWebhook(request, env) {
 
 async function healthCheck(env, workerOrigin) {
   const webhook = await getWebhookDiagnostics(env, workerOrigin);
+  const buttons = getButtonDiagnostics(webhook);
   if (!env.shop_db) {
     return Response.json(
-      { ok: false, bot: "GAMEbro", database: "not_configured", webhook },
+      { ok: false, bot: "GAMEbro", database: "not_configured", webhook, buttons },
       { status: 503 },
     );
   }
@@ -174,6 +175,7 @@ async function healthCheck(env, workerOrigin) {
       usersTable: "ready",
       playerCount: Number(row?.total || 0),
       webhook,
+      buttons,
       commands: COMMANDS,
     });
   } catch (error) {
@@ -184,11 +186,58 @@ async function healthCheck(env, workerOrigin) {
         bot: "GAMEbro",
         database: "not_ready",
         webhook,
+        buttons,
         hint: "D1 binding shop_db is present, but the database query failed. Check Cloudflare D1 permissions and database status.",
       },
       { status: 503 },
     );
   }
+}
+
+function getButtonDiagnostics(webhook) {
+  const handlers = {
+    callbackDispatcher: typeof dispatchCallbackQuery === "function",
+    mainMenu: typeof handleMenuCallback === "function",
+    store: typeof handleStoreCallback === "function",
+    duels: typeof handleDuelCallback === "function",
+    callbackAnswer: typeof answerMenuCallback === "function",
+  };
+  const handlersReady = Object.values(handlers).every(Boolean);
+  const webhookReady = webhook?.checked === true &&
+    webhook.configured === true &&
+    webhook.urlMatchesWorker === true &&
+    webhook.callbackQueriesEnabled === true &&
+    !webhook.lastError;
+  const status = !handlersReady
+    ? "error"
+    : webhook?.checked !== true
+      ? "unknown"
+      : webhookReady
+        ? "ready"
+        : "warning";
+
+  const issues = [];
+  if (!handlersReady) issues.push("Один или несколько обработчиков кнопок отсутствуют.");
+  if (webhook?.checked !== true) issues.push("Не удалось проверить webhook Telegram.");
+  else {
+    if (!webhook.configured) issues.push("Webhook Telegram не настроен.");
+    if (webhook.urlMatchesWorker === false) issues.push("Webhook указывает не на этот Worker.");
+    if (webhook.callbackQueriesEnabled === false) issues.push("Telegram не отправляет callback_query.");
+    if (webhook.lastError) issues.push("Telegram сообщает об ошибке доставки webhook.");
+    if (Number(webhook.pendingUpdates || 0) > 0) issues.push("У Telegram есть ожидающие обновления.");
+  }
+
+  return {
+    status,
+    webhookDelivery: webhook?.checked === true
+      ? (webhookReady ? "ready" : "problem")
+      : "unknown",
+    callbackRoute: handlers.callbackDispatcher,
+    handlers,
+    endToEndTest: "not_run",
+    endToEndTestHint: "Для полной проверки нажми настоящую inline-кнопку в Telegram и проверь логи Worker.",
+    issues,
+  };
 }
 
 async function getWebhookDiagnostics(env, workerOrigin) {
