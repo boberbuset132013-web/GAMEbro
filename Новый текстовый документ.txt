@@ -103,7 +103,7 @@ except ImportError:
     HAS_PSUTIL = False
 
 # ================= КОНФИГ =================
-TOKEN = "8825211668:AAGLSNzKpXaDh2ibIP-qgy4Mj1vTNkevlrk"
+TOKEN = ""  # Set via environment variable; never commit bot tokens.
 PROXY_URL = "https://mybot.boberbuset132013.workers.dev"
 
 class FastAiohttpSession(AiohttpSession):
