@@ -240,7 +240,7 @@ async function startBotDuel(message, env) {
     chat_id: userId,
     text: duelBoard(displayName(message.from), "🤖 Бот-мечник", state, "🔥 <b>Бой начался!</b> Твой ход. Выбери действие ниже."),
     parse_mode: "HTML",
-    reply_markup: actionKeyboard(gameId, 1, state, "p1"),
+    reply_markup: actionKeyboard(gameId, 1, state, "p1", userId),
   });
 
   await env.shop_db.prepare(
@@ -325,7 +325,7 @@ async function handleActionCallback(query, env) {
   if (Number(session.is_private) === 1) {
     await editTelegram(env.BOT_TOKEN, session.chat_id, session.group_message_id,
       duelBoard(session.p1_name, session.p2_name, state, resultText),
-      actionKeyboard(gameId, nextRevision, state, "p1"));
+      actionKeyboard(gameId, nextRevision, state, "p1", session.p1_id));
   } else {
     await editTelegram(env.BOT_TOKEN, session.chat_id, session.group_message_id,
       duelBoard(session.p1_name, session.p2_name, state, resultText));
@@ -352,7 +352,7 @@ async function promptTurn(env, gameId, userId, state, revision, p1Name, p2Name, 
     chat_id: userId,
     text: duelBoard(p1Name, p2Name, state, "🎯 <b>ТВОЙ ХОД, " + escapeHtml(playerName) + "!</b>\nВыбери действие. На ход даётся 5 минут."),
     parse_mode: "HTML",
-    reply_markup: actionKeyboard(gameId, revision, state, String(userId) === String(session.p1_id) ? "p1" : "p2"),
+    reply_markup: actionKeyboard(gameId, revision, state, String(userId) === String(session.p1_id) ? "p1" : "p2", userId),
   });
   await env.shop_db.prepare(
     "UPDATE duel_sessions SET turn_prompt_message_id = ? WHERE game_id = ? AND revision = ?",
@@ -553,15 +553,17 @@ function duelBoard(p1Name, p2Name, state, result) {
     (result ? "\n\n━━━━━━━━━━━━━━━━\n" + result : "");
 }
 
-function actionKeyboard(gameId, revision, state, player = "p1") {
+function actionKeyboard(gameId, revision, state, player = "p1", userId = "") {
   const heals = Number(state?.[player + "_heals"] || 0);
-  return { inline_keyboard: [
+  const keyboard = [
     [
       { text: "⚔️ АТАКА", callback_data: "gd:" + gameId + ":" + revision + ":attack" },
       { text: "🛡️ ЩИТ", callback_data: "gd:" + gameId + ":" + revision + ":shield" },
     ],
     [{ text: heals > 0 ? "💚 ЛЕЧЕНИЕ +35 · " + heals : "💚 ЛЕЧЕНИЕ (0)", callback_data: "gd:" + gameId + ":" + revision + ":heal" }],
-  ] };
+  ];
+  if (userId) keyboard.push([{ text: "📋 ГЛАВНОЕ МЕНЮ", callback_data: "gm:" + userId + ":home" }]);
+  return { inline_keyboard: keyboard };
 }
 
 async function editTelegram(token, chatId, messageId, text, replyMarkup) {
