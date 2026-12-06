@@ -1312,7 +1312,7 @@ async function showChatAISettings(chat, user, env, messageId=null) {
     "Статус: <b>" + (enabled ? "Включён" : "Выключен") + "</b>\n" +
     "Модель: <b>" + escapeHtml(model.label) + "</b>\n" +
     "Поведение: <b>" + mode + "</b>\n\n" +
-    "ИИ отвечает, когда участник пишет «бот ...» или отвечает на сообщение бота.",
+    "ИИ отвечает на «бот ...», на команду <code>/ai текст</code> или на ответы на сообщения бота.",
     { reply_markup: { inline_keyboard: [
       [button(enabled ? "Выключить ИИ" : "Включить ИИ", enabled ? "toggle_off" : "toggle_on")],
       [button("Выбрать модель (6)", "models")],
