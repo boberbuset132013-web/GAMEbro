@@ -7,7 +7,6 @@ const COMMANDS = [
   "работать", "фарма",
   "профиль", "мой профиль",
   "топ", "топ бота",
-  "кубы", "кубик",
   "мой id", "id",
 ];
 
@@ -172,16 +171,8 @@ async function ensureSchema(db) {
       "display_name TEXT NOT NULL DEFAULT 'Игрок', " +
       "balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0), " +
       "gold REAL NOT NULL DEFAULT 0 CHECK (gold >= 0), " +
-      "blood_crystals INTEGER NOT NULL DEFAULT 0 CHECK (blood_crystals >= 0), " +
       "equipped_item TEXT NOT NULL DEFAULT '', " +
       "description TEXT NOT NULL DEFAULT '', " +
-      "fishing_location TEXT NOT NULL DEFAULT '', " +
-      "fishing_rod TEXT NOT NULL DEFAULT '', " +
-      "fishing_bait INTEGER NOT NULL DEFAULT 0, " +
-      "fishing_bait_max INTEGER NOT NULL DEFAULT 0, " +
-      "fishing_level INTEGER NOT NULL DEFAULT 1, " +
-      "fish_count INTEGER NOT NULL DEFAULT 0, " +
-      "fish_species INTEGER NOT NULL DEFAULT 0, " +
       "achievements_count INTEGER NOT NULL DEFAULT 0, " +
       "achievements_total INTEGER NOT NULL DEFAULT 157, " +
       "work_count INTEGER NOT NULL DEFAULT 0 CHECK (work_count >= 0), " +
@@ -194,15 +185,7 @@ async function ensureSchema(db) {
   const info = await db.prepare("PRAGMA table_info(users)").all();
   const existing = new Set((info.results || []).map((column) => column.name));
   const additions = [
-    ["blood_crystals", "INTEGER NOT NULL DEFAULT 0"],
     ["equipped_item", "TEXT NOT NULL DEFAULT ''"],
-    ["fishing_location", "TEXT NOT NULL DEFAULT ''"],
-    ["fishing_rod", "TEXT NOT NULL DEFAULT ''"],
-    ["fishing_bait", "INTEGER NOT NULL DEFAULT 0"],
-    ["fishing_bait_max", "INTEGER NOT NULL DEFAULT 0"],
-    ["fishing_level", "INTEGER NOT NULL DEFAULT 1"],
-    ["fish_count", "INTEGER NOT NULL DEFAULT 0"],
-    ["fish_species", "INTEGER NOT NULL DEFAULT 0"],
     ["achievements_count", "INTEGER NOT NULL DEFAULT 0"],
     ["achievements_total", "INTEGER NOT NULL DEFAULT 157"],
   ];
@@ -242,11 +225,6 @@ async function handleUpdate(update, env) {
 
   if (command === "топ" || command === "топ бота") {
     await handleTop(message, env);
-    return;
-  }
-
-  if (command === "кубы" || command === "кубик") {
-    await handleDice(message, env);
     return;
   }
 
@@ -327,13 +305,10 @@ async function handleWork(message, user, env) {
 
   const reward = randomInt(WORK_REWARD_MIN, WORK_REWARD_MAX);
   const bonus = WORK_BONUS;
-  const crystals = randomInt(1, 100);
-
   await db.prepare(
-    "UPDATE users SET balance = balance + ?, blood_crystals = blood_crystals + ?, " +
-    "work_count = work_count + 1 WHERE telegram_id = ?",
+    "UPDATE users SET balance = balance + ?, work_count = work_count + 1 WHERE telegram_id = ?",
   )
-    .bind(reward + bonus, crystals, String(user.id))
+    .bind(reward + bonus, String(user.id))
     .run();
 
   const row = await db.prepare(
@@ -354,16 +329,14 @@ async function handleWork(message, user, env) {
     "✅ <b>ЗАЧЁТ!</b> Через " + minutes + " мин " + seconds + " сек\n" +
       "💰 ВЫ заработали <b>" + formatNumber(reward) + "🌀</b>\n" +
       "🌕 +" + formatNumber(bonus) + "🌀\n" +
-      "📊 Итого: <b>" + formatNumber(row.balance) + "🌀</b>\n" +
-      "🩸 +" + formatNumber(crystals) + " кровавых кристаллов",
+      "📊 Итого: <b>" + formatNumber(row.balance) + "🌀</b>",
   );
 }
 
 async function handleProfile(message, user, env) {
   const row = await env.shop_db.prepare(
-    "SELECT display_name, balance, gold, blood_crystals, equipped_item, description, " +
-    "fishing_location, fishing_rod, fishing_bait, fishing_bait_max, fishing_level, " +
-    "fish_count, fish_species, achievements_count, achievements_total " +
+    "SELECT display_name, balance, gold, equipped_item, description, " +
+    "achievements_count, achievements_total " +
     "FROM users WHERE telegram_id = ?",
   )
     .bind(String(user.id))
@@ -379,27 +352,13 @@ async function handleProfile(message, user, env) {
   const description = row.description
     ? escapeHtml(row.description)
     : "Описание не задано";
-  const fishingLocation = row.fishing_location
-    ? escapeHtml(row.fishing_location)
-    : "🌊 Не открыта";
-  const fishingRod = row.fishing_rod
-    ? escapeHtml(row.fishing_rod)
-    : "Удочка не выбрана";
-
   const profile =
     "👤 <b>ТВОЙ ПРОФИЛЬ</b> 🎩\n\n" +
     role + "\n" +
     "💰 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>\n" +
     "💠 Голд: <b>" + formatGold(row.gold) + "</b>\n" +
-    "🩸 Кровавых кристаллов: <b>" + formatNumber(row.blood_crystals) + "</b>\n" +
     "🏅 Экипировано: " + equipped + "\n\n" +
     "📝 <i>" + description + "</i>\n\n" +
-    "🎣 Рыбалка: " + fishingLocation + "\n" +
-    "   " + fishingRod + "\n" +
-    "   🪱 Приманка: " + formatNumber(row.fishing_bait) + "/" +
-      formatNumber(row.fishing_bait_max) + " · ур." + formatNumber(row.fishing_level) + "\n" +
-    "   Улов: " + formatNumber(row.fish_count) + " рыб (" +
-      formatNumber(row.fish_species) + " видов)\n\n" +
     "🏆 Достижения: " + formatNumber(row.achievements_count) + "/" +
       formatNumber(row.achievements_total);
 
@@ -429,21 +388,6 @@ async function handleTop(message, env) {
     env.BOT_TOKEN,
     message.chat.id,
     "🏆 <b>ТОП ИГРОКОВ GAMEbro</b>\n\n" + lines.join("\n"),
-  );
-}
-
-async function handleDice(message, env) {
-  const first = randomInt(1, 6);
-  const second = randomInt(1, 6);
-
-  await sendMessage(
-    env.BOT_TOKEN,
-    message.chat.id,
-    "🎲 <b>БРОСОК КУБИКОВ</b>\n" +
-      "Первый кубик: <b>" + first + "</b>\n" +
-      "Второй кубик: <b>" + second + "</b>\n" +
-      "Сумма: <b>" + (first + second) + "</b>\n\n" +
-      "<i>Это бесплатная игра: без ставок и начисления валюты.</i>",
   );
 }
 
