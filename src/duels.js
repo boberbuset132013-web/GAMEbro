@@ -45,20 +45,18 @@ export async function handleDuelMessage(message, env) {
   await ensureDuelUser(env.shop_db, message.from);
 
   if (text === "дуэль стата" || text === "дуэль статистика" || text === "дуэли") {
-    await sendStats(env, message.chat.id, userId);
+    await sendStats(env, message.chat.id, userId, message.editMessageId);
     return true;
   }
   if (text === "топ дуэлей") {
-    await sendTop(env, message.chat.id);
+    await sendTop(env, message.chat.id, message.editMessageId, userId);
     return true;
   }
 
   const busy = await findBusyPlayer(env.shop_db, userId);
   if (busy) {
-    await sendTelegram(env.BOT_TOKEN, "sendMessage", {
-      chat_id: message.chat.id,
-      text: "Сейчас у тебя уже есть активная дуэль или приглашение.",
-    });
+    await sendOrEditTelegram(env.BOT_TOKEN,message.chat.id,message.editMessageId,
+      "Сейчас у тебя уже есть активная дуэль или приглашение.",duelNavigationKeyboard(userId));
     return true;
   }
 
@@ -236,12 +234,18 @@ async function startBotDuel(message, env) {
   const now = Math.floor(Date.now() / 1000);
   const gameId = crypto.randomUUID();
   const state = newState();
-  const board = await sendTelegram(env.BOT_TOKEN, "sendMessage", {
-    chat_id: userId,
-    text: duelBoard(displayName(message.from), "🤖 Бот-мечник", state, "🔥 <b>Бой начался!</b> Твой ход. Выбери действие ниже."),
-    parse_mode: "HTML",
-    reply_markup: actionKeyboard(gameId, 1, state, "p1", userId),
-  });
+  const text = duelBoard(displayName(message.from), "🤖 Бот-мечник", state, "🔥 <b>Бой начался!</b> Твой ход. Выбери действие ниже.");
+  const keyboard = actionKeyboard(gameId, 1, state, "p1", userId);
+  const board = message.editMessageId
+    ? await sendOrEditTelegram(env.BOT_TOKEN,userId,message.editMessageId,text,keyboard)
+    : await sendTelegram(env.BOT_TOKEN, "sendMessage", {
+        chat_id: userId,
+        text,
+        parse_mode: "HTML",
+        reply_markup: keyboard,
+      });
+  const boardMessageId = board?.message_id || message.editMessageId;
+  if (!boardMessageId) throw new Error("Could not determine duel board message ID.");
 
   await env.shop_db.prepare(
     "INSERT INTO duel_sessions (game_id, chat_id, p1_id, p2_id, p1_name, p2_name, state_json, turn_user_id, " +
@@ -249,7 +253,7 @@ async function startBotDuel(message, env) {
     "VALUES (?, ?, ?, 'bot', ?, 'Бот-мечник', ?, ?, 1, 'active', 1, ?, ?, ?)",
   ).bind(
     gameId, userId, userId, displayName(message.from), JSON.stringify(state), userId,
-    board.message_id, now + DUEL_TTL_SECONDS, now,
+    boardMessageId, now + DUEL_TTL_SECONDS, now,
   ).run();
 }
 
@@ -479,21 +483,26 @@ async function addDuelStat(db, chatId, userId, column) {
   ).bind(String(chatId), String(userId)).run();
 }
 
-async function sendStats(env, chatId, userId) {
+function duelNavigationKeyboard(userId) {
+  return { inline_keyboard: [
+    [{ text: "⬅️ Арена дуэлей", callback_data: "gm:" + userId + ":duels" }],
+    [{ text: "📋 Главное меню", callback_data: "gm:" + userId + ":home" }],
+  ] };
+}
+
+async function sendStats(env, chatId, userId, messageId=null) {
   const row = await env.shop_db.prepare(
     "SELECT wins, losses FROM duel_stats WHERE chat_id = ? AND telegram_id = ?",
   ).bind(String(chatId), String(userId)).first();
   const wins = Number(row?.wins || 0);
   const losses = Number(row?.losses || 0);
   const total = wins + losses;
-  await sendTelegram(env.BOT_TOKEN, "sendMessage", {
-    chat_id: chatId,
-    text: "📊 <b>ТВОЯ СТАТИСТИКА ДУЭЛЕЙ</b>\n━━━━━━━━━━━━━━━━\n👑 Победы: <b>" + wins + "</b>\n💀 Поражения: <b>" + losses + "</b>\n⚔️ Всего боёв: <b>" + total + "</b>",
-    parse_mode: "HTML",
-  });
+  await sendOrEditTelegram(env.BOT_TOKEN,chatId,messageId,
+    "📊 <b>ТВОЯ СТАТИСТИКА ДУЭЛЕЙ</b>\n━━━━━━━━━━━━━━━━\n👑 Победы: <b>" + wins + "</b>\n💀 Поражения: <b>" + losses + "</b>\n⚔️ Всего боёв: <b>" + total + "</b>",
+    duelNavigationKeyboard(userId));
 }
 
-async function sendTop(env, chatId) {
+async function sendTop(env, chatId, messageId=null, userId="") {
   const result = await env.shop_db.prepare(
     "SELECT d.telegram_id, d.wins, d.losses, u.display_name " +
     "FROM duel_stats d LEFT JOIN users u ON u.telegram_id = d.telegram_id " +
@@ -504,11 +513,9 @@ async function sendTop(env, chatId) {
     (i + 1) + ". <b>" + escapeHtml(row.display_name || "Игрок") + "</b> — 👑 " +
     Number(row.wins || 0) + " побед / 💀 " + Number(row.losses || 0) + " поражений"
   );
-  await sendTelegram(env.BOT_TOKEN, "sendMessage", {
-    chat_id: chatId,
-    text: "🏆 <b>АРЕНА GAMEbro · ТОП-30</b>\n━━━━━━━━━━━━━━━━\n\n" + (lines.length ? lines.join("\n") : "Пока нет завершённых дуэлей."),
-    parse_mode: "HTML",
-  });
+  await sendOrEditTelegram(env.BOT_TOKEN,chatId,messageId,
+    "🏆 <b>АРЕНА GAMEbro · ТОП-30</b>\n━━━━━━━━━━━━━━━━\n\n" + (lines.length ? lines.join("\n") : "Пока нет завершённых дуэлей."),
+    userId ? duelNavigationKeyboard(userId) : null);
 }
 
 async function findBusyPlayer(db, userId) {
@@ -571,6 +578,18 @@ async function editTelegram(token, chatId, messageId, text, replyMarkup) {
   if (replyMarkup) payload.reply_markup = replyMarkup;
   else payload.reply_markup = { inline_keyboard: [] };
   return await sendTelegram(token, "editMessageText", payload);
+}
+
+async function sendOrEditTelegram(token,chatId,messageId,text,replyMarkup=null) {
+  const method=messageId?"editMessageText":"sendMessage";
+  const payload={chat_id:chatId,text,parse_mode:"HTML"};
+  if(messageId) payload.message_id=Number(messageId);
+  if(replyMarkup) payload.reply_markup=replyMarkup;
+  try { return await sendTelegram(token,method,payload); }
+  catch(error) {
+    if(String(error?.message||"").toLowerCase().includes("message is not modified")) return null;
+    throw error;
+  }
 }
 
 async function sendTelegram(token, method, payload) {
