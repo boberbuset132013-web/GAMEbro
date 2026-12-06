@@ -983,7 +983,12 @@ async function handleTop(message, env) {
 
   const players = result.results || [];
   if (players.length === 0) {
-    await sendMessage(env.BOT_TOKEN, message.chat.id, "🏆 <b>ТОП ИГРОКОВ</b>\nПока игроков нет.");
+    await sendMessage(
+      env.BOT_TOKEN,
+      message.chat.id,
+      "🏆 <b>ТОП ИГРОКОВ</b>\nПока игроков нет.",
+      mainMenuKeyboard(message.from.id),
+    );
     return;
   }
 
