@@ -8,6 +8,7 @@ const COMMANDS = [
   "профиль", "мой профиль",
   "топ", "топ бота",
   "кубы", "кубик",
+  "мой id", "id",
 ];
 
 export default {
@@ -246,6 +247,11 @@ async function handleUpdate(update, env) {
 
   if (command === "кубы" || command === "кубик") {
     await handleDice(message, env);
+    return;
+  }
+
+  if (command === "мой id" || command === "id") {
+    await sendMessage(env.BOT_TOKEN, message.chat.id, "🆔 Твой Telegram ID: <code>" + escapeHtml(String(message.from.id)) + "</code>");
   }
 }
 
