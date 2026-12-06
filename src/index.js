@@ -1341,6 +1341,10 @@ async function handleMenuCallback(query,env) {
       case "home":
         await handleMainMenu(fakeMessage,query.from,env);
         break;
+      case "home_from_duel":
+        fakeMessage.editMessageId = null;
+        await handleMainMenu(fakeMessage,query.from,env);
+        break;
       case "profile":
         await handleProfile(fakeMessage,query.from,env);
         break;
