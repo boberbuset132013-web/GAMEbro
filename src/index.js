@@ -664,7 +664,8 @@ async function sendGroupPrivatePrompt(message,env,command,rawText) {
 
   const playerName = [message.from.first_name,message.from.last_name].filter(Boolean).join(" ") || "Игрок";
   const requested = command === "работать" || command === "фарма"
-    ? "работать" : command === "меню" ? "открыть меню" : "использовать GAMEbro";
+    ? "работать" : command === "меню" ? "открыть меню"
+    : command === "дуэль на мечах" ? "начать дуэль" : "использовать GAMEbro";
   const text = "📩 <b>" + escapeHtml(playerName) + ", продолжим в личных сообщениях!</b>\n\n" +
     "Чтобы бот мог сохранять твой баланс и работать с тобой в разных группах, сначала открой личный чат с GAMEbro и нажми <b>Start</b>.\n\n" +
     "После запуска вернись сюда: я подтвержу подключение в этом чате.\n\n" +
@@ -760,6 +761,11 @@ async function handleMenuCallback(query,env) {
   await answerMenuCallback(env.BOT_TOKEN,query.id,"Открываю…");
   const message = query.message;
   if (!message?.chat?.id) return true;
+  if (message.chat.type !== "private" && ["home","work","profile","shop","inventory"].includes(action)) {
+    const groupCommand = action === "work" ? "работать" : action === "home" ? "меню" : action;
+    await sendGroupPrivatePrompt({ chat: message.chat, from: query.from },env,groupCommand,groupCommand);
+    return true;
+  }
   const fakeMessage = { chat: message.chat, from: query.from, text: "" };
   try {
     await ensureSchema(env.shop_db);
@@ -799,7 +805,7 @@ async function handleMenuCallback(query,env) {
         break;
       case "duel_bot":
         if (message.chat.type !== "private") {
-          await sendMessage(env.BOT_TOKEN,message.chat.id,"🤖 Дуэль с ботом доступна в личном чате. Открой личные сообщения с ботом и отправь /start.");
+          await sendGroupPrivatePrompt({ chat: message.chat, from: query.from },env,"дуэль на мечах","дуэль на мечах");
         } else {
           fakeMessage.text = "дуэль на мечах";
           await handleDuelMessage(fakeMessage,env);
@@ -868,7 +874,12 @@ async function handleHelp(message,env) {
     "🏆 <code>ачивки</code> — список достижений\n"+
     "🏅 <code>мои ачивки</code> — полученные достижения\n"+
     "📊 <code>топ</code> — рейтинг игроков";
-  await sendMessage(env.BOT_TOKEN,message.chat.id,text,mainMenuKeyboard(message.from.id));
+  const keyboard = message.chat.type === "private" ? mainMenuKeyboard(message.from.id) : {};
+  if (message.chat.type !== "private") {
+    await sendMessage(env.BOT_TOKEN,message.chat.id,text + "\n\n📩 Личные разделы: открой личный чат с ботом через /start.",keyboard);
+  } else {
+    await sendMessage(env.BOT_TOKEN,message.chat.id,text,keyboard);
+  }
 }
 
 async function handleTransfer(message,user,env,match) {
