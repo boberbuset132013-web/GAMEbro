@@ -1,34 +1,69 @@
-# GAMEbro — первая версия
+# GAMEbro
 
-Минимальный Telegram-бот на Cloudflare Workers + D1.
+Telegram-бот на Cloudflare Workers + D1. Код рассчитан на Worker с именем mybot.
 
-## Команды
-- `работать` / `фарма` — начисляет 120–300 🌀; задержка 30 минут.
-- `профиль` / `мой профиль` — показывает имя, username, баланс, золото, число выполненных работ и описание.
-- Игрок автоматически добавляется в базу при первом вызове одной из команд.
+## Команды первой версии
 
-Другие системы пока не добавлены.
+- Работать или фарма — начисляет 120–300 🌀; повторная работа доступна через 30 минут.
+- Профиль или мой профиль — показывает имя, username, баланс, золото и число выполненных работ.
 
-## Файлы
-- `src/index.js` — Cloudflare Worker и обработчики Telegram.
-- `schema.sql` — таблица игроков для D1.
+Игрок создаётся в базе при первом использовании одной из этих команд. Другие игровые системы в этой версии не подключены.
+
+## Структура проекта
+
+- src/index.js — обработчик Cloudflare Worker и Telegram webhook.
+- schema.sql — таблица игроков для D1.
+- package.json — скрипты проекта и Wrangler для локального запуска/публикации.
+- .gitignore — исключает локальные файлы и секреты из Git.
 
 ## Настройка Cloudflare
-1. В Worker `mybot` нужен Secret `BOT_TOKEN` с токеном Telegram.
-2. D1 binding должен называться строго `shop_db` и ссылаться на базу `shop-db`.
-3. Выполни `schema.sql` в Cloudflare Dashboard → D1 → `shop-db` → Console.
-4. Укажи `src/index.js` как entry point или перенеси его содержимое в редактор Worker.
-5. После публикации настрой webhook. Не публикуй URL, содержащий настоящий токен:
 
-```text
-https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://mybot.boberbuset132013.workers.dev/telegram
-```
+### 1. Worker и GitHub
 
-Для дополнительной защиты создай Secret `TELEGRAM_WEBHOOK_SECRET` и установи webhook с параметром `secret_token`. Если Secret задан, Worker проверяет заголовок Telegram. Если его нет, маршрут пока принимает POST без этой проверки.
+Подключи репозиторий boberbuset132013-web/GAMEbro к Worker mybot, ветка — main.
 
-## Параметры
-В начале `src/index.js`:
-- `WORK_COOLDOWN_MS` — задержка между работами.
-- `WORK_REWARD_MIN` / `WORK_REWARD_MAX` — диапазон награды.
+Для Workers Builds:
+- Root directory: пусто (корень репозитория).
+- Build command: пусто.
+- Deploy command: npx wrangler deploy (стандартное значение).
 
-Значения 30 минут и 120–300 🌀 — стартовые настройки.
+В репозитории пока намеренно нет готового Wrangler-конфига с выдуманным database_id: Cloudflare должен создать/подтянуть конфигурацию для уже существующего Worker и его реального D1 binding. Если Cloudflare откроет автоматический Pull Request с конфигурацией, проверь, что там указаны name = "mybot", main = "src/index.js" и D1 binding с именем shop_db, затем слей этот PR в main.
+
+### 2. Runtime secret и D1
+
+В настройках Worker должны быть:
+- Secret BOT_TOKEN — токен Telegram-бота.
+- D1 binding с именем строго shop_db, указывающий на базу shop-db.
+
+Не добавляй токен в GitHub, исходный код или сообщения.
+
+### 3. Создание таблицы
+
+Открой Cloudflare Dashboard → D1 → shop-db → Console и выполни содержимое файла schema.sql. Запрос можно выполнять повторно: используется CREATE TABLE IF NOT EXISTS.
+
+### 4. Webhook Telegram
+
+После успешной публикации установи webhook на адрес:
+
+https://mybot.boberbuset132013.workers.dev/telegram
+
+Используй метод setWebhook Telegram Bot API. Не публикуй и не отправляй кому-либо URL запроса, если в нём присутствует настоящий токен. Если в Worker создан Secret TELEGRAM_WEBHOOK_SECRET, при установке webhook передай то же значение в параметре secret_token. Если Secret не создан, дополнительная проверка webhook-секрета отключена.
+
+## Проверка
+
+Открой адрес Worker и путь /health:
+
+https://mybot.boberbuset132013.workers.dev/health
+
+Успешный ответ должен содержать "ok": true и "database": "connected". Если возвращается database: "not_ready", сначала проверь выполнение schema.sql и binding shop_db.
+
+После этого отправь боту команду работать, затем профиль. Команда работы повторно сработает только после окончания 30-минутной задержки.
+
+## Локальная проверка
+
+Установи Node.js LTS, затем из корня проекта выполни:
+
+    npm install
+    npm run check
+
+Для локального запуска Worker нужна конфигурация Cloudflare с реальным D1 binding и локальные secrets в файле .dev.vars. Файл .dev.vars игнорируется Git и не должен загружаться в репозиторий.
