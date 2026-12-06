@@ -50,3 +50,46 @@ CREATE TABLE IF NOT EXISTS user_perks (
 
 CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory(telegram_id, slot);
 CREATE INDEX IF NOT EXISTS idx_user_perks_user ON user_perks(telegram_id);
+
+CREATE TABLE IF NOT EXISTS duel_invites (
+  invite_id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  from_id TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  from_name TEXT NOT NULL,
+  to_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS duel_sessions (
+  game_id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  p1_id TEXT NOT NULL,
+  p2_id TEXT NOT NULL,
+  p1_name TEXT NOT NULL,
+  p2_name TEXT NOT NULL,
+  state_json TEXT NOT NULL,
+  turn_user_id TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'active',
+  is_private INTEGER NOT NULL DEFAULT 0,
+  group_message_id INTEGER,
+  turn_prompt_message_id INTEGER,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS duel_stats (
+  chat_id TEXT NOT NULL,
+  telegram_id TEXT NOT NULL,
+  wins INTEGER NOT NULL DEFAULT 0,
+  losses INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (chat_id, telegram_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_duel_sessions_p1 ON duel_sessions(p1_id, status);
+CREATE INDEX IF NOT EXISTS idx_duel_sessions_p2 ON duel_sessions(p2_id, status);
+CREATE INDEX IF NOT EXISTS idx_duel_invites_pending ON duel_invites(to_id, status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_duel_stats_chat ON duel_stats(chat_id, wins DESC, losses ASC);
