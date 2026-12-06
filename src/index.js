@@ -442,9 +442,9 @@ async function handleUpdate(update, env) {
     : "";
 
   const promoInputCandidate = /^[A-Za-z0-9]{8,20}$/.test(rawText) || lowered === "отмена";
-  const aiSettingsCommand = lowered === "настройка бота";
-  const aiEnableCommand = lowered === "включить ии";
-  const aiDisableCommand = lowered === "выключить ии";
+  const aiSettingsCommand = command === "настройка бота";
+  const aiEnableCommand = command === "включить ии";
+  const aiDisableCommand = command === "выключить ии";
   const aiAddressed = message.chat.type !== "private" &&
     (/^бот(?:[\s,:!?-]+|$)/i.test(rawText) || Boolean(message.reply_to_message?.from?.is_bot));
   if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix &&
@@ -729,6 +729,13 @@ async function startPromoSession(message, user, env) {
 }
 
 async function handlePromoSessionInput(message, user, env) {
+  const inputText = String(message.text || "").trim();
+  const normalizedInput = inputText.toLowerCase();
+  const isPromoCodeInput = /^[A-Za-z0-9]{8,20}$/.test(inputText);
+  const isCancelInput = normalizedInput === "отмена";
+  // An unfinished promo session must never consume bot commands or ordinary chat messages.
+  if (!isPromoCodeInput && !isCancelInput) return false;
+
   const userId = String(user.id);
   const now = Math.floor(Date.now() / 1000);
   const session = await env.shop_db.prepare(
