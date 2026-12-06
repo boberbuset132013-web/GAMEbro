@@ -249,7 +249,7 @@ async function handleUpdate(update, env) {
   const transferMatch = transferAmount ? [rawText, String(transferAmount), transferUsername] : null;
   const command = startCommand ? "start" : normalizeCommand(rawText);
   const startPayload = startCommand
-    ? (rawText.match(/^\\/start(?:@\\w+)?(?:\\s+([A-Za-z0-9_-]+))?/i)?.[1] || "")
+    ? (rawText.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]+))?/i)?.[1] || "")
     : "";
 
   if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix && !isStoreMessage(rawText) && !isDuelMessage(rawText)) return;
@@ -651,7 +651,7 @@ function requiresPrivateChat(command,rawText,startCommand) {
   if (startCommand) return true;
   const text = String(rawText || "").trim().toLowerCase();
   return ["меню","работать","фарма","профиль","мой профиль","магазин","/shop","инвентарь","снять перк","снять"]
-    .includes(command) || /^использовать предмет(?:\\s+\\d+)?$/.test(text) || text.startsWith("+описание ");
+    .includes(command) || /^использовать предмет(?:\s+\d+)?$/.test(text) || text.startsWith("+описание ");
 }
 
 async function sendGroupPrivatePrompt(message,env,command,rawText) {
@@ -726,7 +726,7 @@ async function signGroupPayload(idPart,env) {
   const shortSignature = new Uint8Array(signature).slice(0,9);
   let binary = "";
   for (const byte of shortSignature) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+  return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
 }
 
 async function handleMainMenu(message,user,env) {
