@@ -617,7 +617,20 @@ async function handleWork(message, user, env) {
   const player = await db.prepare(
     "SELECT equipped_item, vip_permanent, vip_until FROM users WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
-  const equippedPerk = String(player?.equipped_item || "");
+  const storedPerk = String(player?.equipped_item || "");
+  let equippedPerk = "";
+  if (storedPerk) {
+    const ownedPerk = await db.prepare(
+      "SELECT 1 AS yes FROM user_perks WHERE telegram_id = ? AND perk_id = ?",
+    ).bind(String(user.id), storedPerk).first();
+    if (ownedPerk) {
+      equippedPerk = storedPerk;
+    } else {
+      // Clear stale equipment instead of granting a perk the user no longer owns.
+      await db.prepare("UPDATE users SET equipped_item = '' WHERE telegram_id = ? AND equipped_item = ?")
+        .bind(String(user.id), storedPerk).run();
+    }
+  }
   const isVip = Number(player?.vip_permanent || 0) === 1 ||
     Number(player?.vip_until || 0) > Math.floor(now / 1000);
   let workCooldown = isVip ? 20 * 60 * 1000 : WORK_COOLDOWN_MS;
@@ -653,10 +666,11 @@ async function handleWork(message, user, env) {
   // Once the cooldown is ready, work is always credited. A failed random roll
   // must never consume the player's 30-minute attempt without a reward.
   const reward = randomInt(WORK_REWARD_MIN, WORK_REWARD_MAX);
-  const bonus = WORK_BONUS;
   const perkBonus = equippedPerk === "soda_hat" ? 300 : 0;
-  const multiplier = equippedPerk === "medallion" ? 1.18 : 1;
-  const totalReward = Math.round((reward + bonus + perkBonus) * multiplier);
+  const medallionBonus = equippedPerk === "medallion"
+    ? Math.round((reward + perkBonus) * 0.18)
+    : 0;
+  const totalReward = reward + perkBonus + medallionBonus;
   await db.prepare(
     "UPDATE users SET balance = balance + ?, work_count = work_count + 1 WHERE telegram_id = ?",
   )
@@ -676,10 +690,11 @@ async function handleWork(message, user, env) {
     message.chat.id,
     "✅ <b>РАБОТА ЗАСЧИТАНА!</b>\n" +
       "⏳ Следующая работа через <b>" + formatDuration(workCooldown) + "</b>\n" +
-      "💰 ВЫ заработали <b>" + formatNumber(reward) + "🌀</b>\n" +
-      "🌕 +" + formatNumber(bonus) + "🌀" + (perkBonus ? "\n🧢 Бонус шапки: +" + formatNumber(perkBonus) + "🌀" : "") +
-      (multiplier > 1 ? "\n🏅 Бонус медальона: +18%" : "") + "\n" +
-      "📊 Итого: <b>" + formatNumber(row.balance) + "🌀</b>",
+      "💰 Базовая выплата: <b>" + formatNumber(reward) + "🌀</b>" +
+      (perkBonus ? "\n🧢 Бонус шапки: +" + formatNumber(perkBonus) + "🌀" : "") +
+      (medallionBonus ? "\n🏅 Бонус экипированного медальона (+18%): +" + formatNumber(medallionBonus) + "🌀" : "") + "\n" +
+      "✅ Получено за работу: <b>" + formatNumber(totalReward) + "🌀</b>\n" +
+      "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>",
   );
 
   await checkWorkAchievements(db, user.id, Number(row.work_count || 0), message.chat.id, env);
@@ -1229,22 +1244,6 @@ async function dispatchCallbackQuery(query, env) {
     rawData: rawData.slice(0, 64),
     normalizedData: String(normalizedQuery.data || "").slice(0, 64),
   }));
-  const callbackChat = query?.message?.chat;
-  const callbackData = String(normalizedQuery.data || "");
-  if (["group","supergroup"].includes(callbackChat?.type) && callbackData.startsWith("gb:")) {
-    const ownerId = callbackData.split(":")[2];
-    if (String(ownerId || "") === String(query.from?.id || "")) {
-      await ensureSchema(env.shop_db);
-      if (!await isGroupUserLinked(env.shop_db,callbackChat.id,query.from.id)) {
-        await answerMenuCallback(env.BOT_TOKEN,query.id,"Сначала открой личный чат и нажми Start.",true);
-        await sendGroupPrivatePrompt(
-          { chat: callbackChat, from: query.from, editMessageId: query.message.message_id },
-          env,"магазин","магазин",
-        );
-        return;
-      }
-    }
-  }
   const handlers = [handleChatAICallback, handleMenuCallback, handleDuelCallback, handleStoreCallback];
   try {
     for (const handler of handlers) {
@@ -1257,10 +1256,12 @@ async function dispatchCallbackQuery(query, env) {
       callbackData: String(query?.data || "").slice(0, 64),
       error: error?.message || "Unknown error",
     }));
-    try {
-      await answerMenuCallback(env.BOT_TOKEN, query.id, "Не удалось выполнить действие. Попробуй ещё раз.", true);
-    } catch (answerError) {
-      console.error("Could not answer Telegram callback:", answerError?.message || "Unknown error");
+    if (!normalizedQuery._gamebroCallbackAnswered) {
+      try {
+        await answerMenuCallback(env.BOT_TOKEN, query.id, "Не удалось выполнить действие. Попробуй ещё раз.", true);
+      } catch (answerError) {
+        console.error("Could not answer Telegram callback:", answerError?.message || "Unknown error");
+      }
     }
     const destination = query.message?.chat?.type === "private"
       ? query.message.chat.id
@@ -1301,10 +1302,6 @@ async function showChatAISettings(chat, user, env, messageId=null) {
     await sendMessage(env.BOT_TOKEN, chat.id, "Настройки ИИ доступны только в групповых чатах.");
     return;
   }
-  if (!await isChatAdministrator(env.BOT_TOKEN, chat.id, user.id)) {
-    await sendMessage(env.BOT_TOKEN, chat.id, "Настраивать ИИ могут только администраторы этого чата.");
-    return;
-  }
   const settings = await getChatAISettings(env.shop_db, chat.id);
   const model = CHAT_AI_MODELS.find((item) => item.id === settings.model_id) || CHAT_AI_MODELS[0];
   const enabled = Number(settings.enabled) === 1;
@@ -1328,14 +1325,19 @@ async function handleChatAICallback(query, env) {
   if (!data.startsWith("gai:")) return false;
   const chat = query.message?.chat;
   if (!chat?.id || !["group", "supergroup"].includes(chat.type)) {
+    query._gamebroCallbackAnswered = true;
     await answerMenuCallback(env.BOT_TOKEN, query.id, "Настройки доступны только в группе.", true);
     return true;
   }
+
+  // Answer immediately so Telegram stops showing a spinning button.
+  query._gamebroCallbackAnswered = true;
+  await answerMenuCallback(env.BOT_TOKEN, query.id, "Проверяю доступ…");
   if (!await isChatAdministrator(env.BOT_TOKEN, chat.id, query.from?.id)) {
-    await answerMenuCallback(env.BOT_TOKEN, query.id, "Только администратор чата может менять настройки.", true);
+    await sendMessage(env.BOT_TOKEN, chat.id, "Настраивать ИИ могут только администраторы этого чата.");
     return true;
   }
-  await answerMenuCallback(env.BOT_TOKEN, query.id, "Сохранено");
+
   await ensureSchema(env.shop_db);
   const settings = await getChatAISettings(env.shop_db, chat.id);
   const action = data.slice(4);
@@ -1445,36 +1447,14 @@ async function handleMenuCallback(query,env) {
   if (!data.startsWith("gm:")) return false;
   const [,ownerId,action] = data.split(":");
   if (String(query.from?.id || "") !== ownerId) {
+    query._gamebroCallbackAnswered = true;
     await answerMenuCallback(env.BOT_TOKEN,query.id,"Это меню другого игрока.",true);
     return true;
   }
+  query._gamebroCallbackAnswered = true;
   await answerMenuCallback(env.BOT_TOKEN,query.id,"Открываю…");
   const message = query.message;
   if (!message?.chat?.id) return true;
-  const groupAccountActions = [
-    "home","profile","shop","inventory","achievements","my_achievements","top",
-    "promo","daily_promos","duels","duel_bot","duel_stats","duel_top","duel_player",
-  ];
-  if (["group","supergroup"].includes(message.chat.type) &&
-      groupAccountActions.includes(action)) {
-    await ensureSchema(env.shop_db);
-  }
-  if (["group","supergroup"].includes(message.chat.type) &&
-      groupAccountActions.includes(action) &&
-      !await isGroupUserLinked(env.shop_db,message.chat.id,query.from.id)) {
-    const groupCommand = action === "promo" ? "промокод"
-      : action === "daily_promos" ? "промокоды дня"
-      : action === "duel_bot" ? "дуэль на мечах"
-      : action === "duel_stats" ? "дуэль стата"
-      : action === "duel_top" ? "топ дуэлей"
-      : action === "duels" || action === "duel_player" ? "дуэль"
-      : action === "home" ? "меню" : action;
-    await sendGroupPrivatePrompt(
-      { chat: message.chat, from: query.from, editMessageId: message.message_id },
-      env,groupCommand,groupCommand,
-    );
-    return true;
-  }
   const fakeMessage = { chat: message.chat, from: query.from, text: "", editMessageId: message.message_id };
   try {
     await ensureSchema(env.shop_db);
