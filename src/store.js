@@ -62,6 +62,9 @@ export async function ensureStoreSchema(db) {
 
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory(telegram_id, slot)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_user_perks_user ON user_perks(telegram_id)").run();
+
+  // Preserve legacy balances where only the decimal gold column was populated.
+  await db.prepare("UPDATE users SET gold_bits = CAST(ROUND(gold * 10) AS INTEGER) WHERE gold_bits = 0 AND gold > 0").run();
 }
 
 export function isStoreMessage(text) {
@@ -217,8 +220,10 @@ async function showPage(env, chatId, userId, page, messageId = null) {
       "SELECT slot, item_id, uses_left, expires_at FROM inventory WHERE telegram_id = ? ORDER BY slot",
     ).bind(userId).all();
     const occupied = new Map((rows.results || []).map((row) => [Number(row.slot), row]));
+    const displayCapacity = Math.max(capacity, ...Array.from(occupied.keys(), Number), 0);
     const lines = ["🎒 <b>ТВОЙ ИНВЕНТАРЬ</b> (" + occupied.size + "/" + capacity + ")"];
-    for (let slot = 1; slot <= capacity; slot += 1) {
+    if (displayCapacity > capacity) lines.push("⚠ Срок дополнительных слотов истёк. Предметы выше текущего лимита сохранены; используй или освободи эти слоты.");
+    for (let slot = 1; slot <= displayCapacity; slot += 1) {
       const row = occupied.get(slot);
       if (!row) {
         lines.push(slot + ". (пусто)");
