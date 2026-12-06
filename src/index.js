@@ -39,7 +39,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
-      return healthCheck(env);
+      return healthCheck(env, url.origin);
     }
 
     if (request.method === "POST" && url.pathname === "/admin/setup-webhook") {
@@ -154,10 +154,11 @@ async function setupWebhook(request, env) {
   });
 }
 
-async function healthCheck(env) {
+async function healthCheck(env, workerOrigin) {
+  const webhook = await getWebhookDiagnostics(env, workerOrigin);
   if (!env.shop_db) {
     return Response.json(
-      { ok: false, bot: "GAMEbro", database: "not_configured" },
+      { ok: false, bot: "GAMEbro", database: "not_configured", webhook },
       { status: 503 },
     );
   }
@@ -172,6 +173,7 @@ async function healthCheck(env) {
       database: "connected",
       usersTable: "ready",
       playerCount: Number(row?.total || 0),
+      webhook,
       commands: COMMANDS,
     });
   } catch (error) {
@@ -181,10 +183,38 @@ async function healthCheck(env) {
         ok: false,
         bot: "GAMEbro",
         database: "not_ready",
+        webhook,
         hint: "D1 binding shop_db is present, but the database query failed. Check Cloudflare D1 permissions and database status.",
       },
       { status: 503 },
     );
+  }
+}
+
+async function getWebhookDiagnostics(env, workerOrigin) {
+  if (!env.BOT_TOKEN) return { checked: false, reason: "BOT_TOKEN is not configured" };
+  try {
+    const response = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/getWebhookInfo");
+    const payload = await response.json();
+    if (!response.ok || payload?.ok !== true) {
+      return { checked: false, reason: payload?.description || "Telegram getWebhookInfo failed" };
+    }
+    const info = payload.result || {};
+    const allowed = Array.isArray(info.allowed_updates) ? info.allowed_updates : null;
+    const expectedUrl = workerOrigin ? new URL("/telegram", workerOrigin).toString() : "";
+    return {
+      checked: true,
+      configured: Boolean(info.url),
+      urlMatchesWorker: expectedUrl ? info.url === expectedUrl : null,
+      callbackQueriesEnabled: allowed ? allowed.includes("callback_query") : true,
+      allowedUpdates: allowed,
+      pendingUpdates: Number(info.pending_update_count || 0),
+      lastError: info.last_error_message || null,
+      lastErrorDate: info.last_error_date || null,
+    };
+  } catch (error) {
+    console.error("Webhook diagnostics failed:", error?.message || "Unknown error");
+    return { checked: false, reason: "Could not read Telegram webhook status" };
   }
 }
 
@@ -938,10 +968,18 @@ async function handleMainMenu(message,user,env) {
 }
 
 async function dispatchCallbackQuery(query, env) {
+  const rawData = String(query?.data || "");
   const normalizedQuery = {
     ...query,
-    data: normalizeLegacyCallbackData(query?.data),
+    data: normalizeLegacyCallbackData(rawData),
   };
+  console.log("[callback] received", JSON.stringify({
+    callbackId: query?.id || "",
+    userId: String(query?.from?.id || ""),
+    chatType: query?.message?.chat?.type || "inline",
+    rawData: rawData.slice(0, 64),
+    normalizedData: String(normalizedQuery.data || "").slice(0, 64),
+  }));
   const handlers = [handleMenuCallback, handleDuelCallback, handleStoreCallback];
   try {
     for (const handler of handlers) {
@@ -949,7 +987,11 @@ async function dispatchCallbackQuery(query, env) {
     }
     await answerMenuCallback(env.BOT_TOKEN, query.id, "Эта кнопка устарела. Открой меню заново.", true);
   } catch (error) {
-    console.error("Telegram button callback failed:", error?.message || "Unknown error");
+    console.error("Telegram button callback failed:", JSON.stringify({
+      callbackId: query?.id || "",
+      callbackData: String(query?.data || "").slice(0, 64),
+      error: error?.message || "Unknown error",
+    }));
     try {
       await answerMenuCallback(env.BOT_TOKEN, query.id, "Не удалось выполнить действие. Попробуй ещё раз.", true);
     } catch (answerError) {
