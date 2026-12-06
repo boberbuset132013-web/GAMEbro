@@ -234,18 +234,12 @@ async function startBotDuel(message, env) {
   const now = Math.floor(Date.now() / 1000);
   const gameId = crypto.randomUUID();
   const state = newState();
-  const text = duelBoard(displayName(message.from), "🤖 Бот-мечник", state, "🔥 <b>Бой начался!</b> Твой ход. Выбери действие ниже.");
-  const keyboard = actionKeyboard(gameId, 1, state, "p1", userId);
-  const board = message.editMessageId
-    ? await sendOrEditTelegram(env.BOT_TOKEN,userId,message.editMessageId,text,keyboard)
-    : await sendTelegram(env.BOT_TOKEN, "sendMessage", {
-        chat_id: userId,
-        text,
-        parse_mode: "HTML",
-        reply_markup: keyboard,
-      });
-  const boardMessageId = board?.message_id || message.editMessageId;
-  if (!boardMessageId) throw new Error("Could not determine duel board message ID.");
+  const board = await sendTelegram(env.BOT_TOKEN, "sendMessage", {
+    chat_id: userId,
+    text: duelBoard(displayName(message.from), "🤖 Бот-мечник", state, "🔥 <b>Бой начался!</b> Твой ход. Выбери действие ниже."),
+    parse_mode: "HTML",
+    reply_markup: actionKeyboard(gameId, 1, state, "p1", userId),
+  });
 
   await env.shop_db.prepare(
     "INSERT INTO duel_sessions (game_id, chat_id, p1_id, p2_id, p1_name, p2_name, state_json, turn_user_id, " +
@@ -253,7 +247,7 @@ async function startBotDuel(message, env) {
     "VALUES (?, ?, ?, 'bot', ?, 'Бот-мечник', ?, ?, 1, 'active', 1, ?, ?, ?)",
   ).bind(
     gameId, userId, userId, displayName(message.from), JSON.stringify(state), userId,
-    boardMessageId, now + DUEL_TTL_SECONDS, now,
+    board.message_id, now + DUEL_TTL_SECONDS, now,
   ).run();
 }
 
@@ -569,7 +563,7 @@ function actionKeyboard(gameId, revision, state, player = "p1", userId = "") {
     ],
     [{ text: heals > 0 ? "💚 ЛЕЧЕНИЕ +35 · " + heals : "💚 ЛЕЧЕНИЕ (0)", callback_data: "gd:" + gameId + ":" + revision + ":heal" }],
   ];
-  if (userId) keyboard.push([{ text: "📋 ГЛАВНОЕ МЕНЮ", callback_data: "gm:" + userId + ":home" }]);
+  if (userId) keyboard.push([{ text: "📋 ГЛАВНОЕ МЕНЮ", callback_data: "gm:" + userId + ":home_from_duel" }]);
   return { inline_keyboard: keyboard };
 }
 
