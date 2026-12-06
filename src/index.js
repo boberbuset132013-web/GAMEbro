@@ -12,6 +12,10 @@ export default {
       return healthCheck(env);
     }
 
+    if (request.method === "POST" && url.pathname === "/admin/setup-webhook") {
+      return setupWebhook(request, env);
+    }
+
     if (request.method !== "POST" || url.pathname !== "/telegram") {
       return new Response("Not found", { status: 404 });
     }
@@ -44,6 +48,81 @@ export default {
     }
   },
 };
+
+async function setupWebhook(request, env) {
+  if (!env.BOT_TOKEN || !env.WEBHOOK_SETUP_KEY) {
+    return Response.json(
+      { ok: false, error: "Set BOT_TOKEN and WEBHOOK_SETUP_KEY in Worker secrets." },
+      { status: 503 },
+    );
+  }
+
+  const suppliedKey = request.headers.get("X-Setup-Key") || "";
+  if (!constantTimeEqual(suppliedKey, env.WEBHOOK_SETUP_KEY)) {
+    return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
+  const webhookUrl = new URL("/telegram", request.url).toString();
+  const webhookPayload = {
+    url: webhookUrl,
+    allowed_updates: ["message"],
+    drop_pending_updates: false,
+  };
+
+  if (env.TELEGRAM_WEBHOOK_SECRET) {
+    webhookPayload.secret_token = env.TELEGRAM_WEBHOOK_SECRET;
+  }
+
+  const telegramResponse = await fetch(
+    "https://api.telegram.org/bot" + env.BOT_TOKEN + "/setWebhook",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(webhookPayload),
+    },
+  );
+
+  let telegramResult;
+  try {
+    telegramResult = await telegramResponse.json();
+  } catch {
+    return Response.json(
+      { ok: false, error: "Telegram returned an unreadable response." },
+      { status: 502 },
+    );
+  }
+
+  if (!telegramResponse.ok || telegramResult?.ok !== true) {
+    console.error("Telegram setWebhook failed:", telegramResult?.description || telegramResponse.status);
+    return Response.json(
+      {
+        ok: false,
+        error: "Telegram rejected setWebhook.",
+        description: telegramResult?.description || "Unknown Telegram API error",
+      },
+      { status: 502 },
+    );
+  }
+
+  const infoResponse = await fetch(
+    "https://api.telegram.org/bot" + env.BOT_TOKEN + "/getWebhookInfo",
+  );
+
+  let infoResult = null;
+  try {
+    infoResult = await infoResponse.json();
+  } catch {
+    // setWebhook has already succeeded; the info lookup is supplementary.
+  }
+
+  return Response.json({
+    ok: true,
+    webhookSet: true,
+    url: infoResult?.result?.url || webhookUrl,
+    pending_update_count: infoResult?.result?.pending_update_count ?? null,
+    last_error_message: infoResult?.result?.last_error_message || null,
+  });
+}
 
 async function healthCheck(env) {
   if (!env.shop_db) {
