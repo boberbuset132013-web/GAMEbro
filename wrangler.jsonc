@@ -5,6 +5,9 @@
   "compatibility_date": "2026-12-06",
   "workers_dev": true,
   "keep_vars": true,
+  "ai": {
+    "binding": "AI"
+  },
   "d1_databases": [
     {
       "binding": "shop_db",
