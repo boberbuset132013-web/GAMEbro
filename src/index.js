@@ -1375,7 +1375,7 @@ async function handleMenuCallback(query,env) {
         break;
       case "duel_bot":
         if (message.chat.type !== "private") {
-          await sendGroupPrivatePrompt({ chat: message.chat, from: query.from },env,"дуэль на мечах","дуэль на мечах");
+          await sendGroupPrivatePrompt({ chat: message.chat, from: query.from, editMessageId: message.message_id },env,"дуэль на мечах","дуэль на мечах");
         } else {
           fakeMessage.text = "дуэль на мечах";
           await handleDuelMessage(fakeMessage,env);
