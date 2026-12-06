@@ -1,5 +1,6 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
 import { ensureStoreSchema, handleStoreCallback, handleStoreMessage, isStoreMessage } from "./store.js";
+import { ensureDuelSchema, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 
 const BOT_VERSION = "1.0.0";
 const WORK_COOLDOWN_MS = 30 * 60 * 1000;
@@ -12,6 +13,7 @@ const COMMANDS = [
   "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
   "создатели", "мой id", "id", "магазин", "инвентарь", "снять перк",
+  "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
 ];
 
 export default {
@@ -217,10 +219,12 @@ async function ensureSchema(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_user_achievements_user ON user_achievements(telegram_id)").run();
   await ensureStoreSchema(db);
+  await ensureDuelSchema(db);
 }
 
 async function handleUpdate(update, env) {
   const callbackQuery = update?.callback_query;
+  if (callbackQuery && await handleDuelCallback(callbackQuery, env)) return;
   if (callbackQuery && await handleStoreCallback(callbackQuery, env)) return;
 
   const message = update?.message;
@@ -238,7 +242,7 @@ async function handleUpdate(update, env) {
   const transferMatch = transferAmount ? [rawText, String(transferAmount), transferUsername] : null;
   const command = startCommand ? "start" : normalizeCommand(rawText);
 
-  if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix && !isStoreMessage(rawText)) return;
+  if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix && !isStoreMessage(rawText) && !isDuelMessage(rawText)) return;
   await ensureSchema(env.shop_db);
   await ensureUser(env.shop_db, message.from);
 
@@ -247,6 +251,7 @@ async function handleUpdate(update, env) {
   await checkBalanceAchievements(env.shop_db, message.from.id, message.chat.id, env);
 
   if (await handleStoreMessage(message, env)) return;
+  if (await handleDuelMessage(message, env)) return;
   if (hasDescription) {
     await handleDescription(message, message.from, env, descriptionText);
     return;
@@ -612,6 +617,9 @@ async function handleHelp(message,env) {
     "🎒 <code>инвентарь</code> — список предметов\n"+
     "🧩 <code>использовать предмет N</code> — применить предмет\n"+
     "↩️ <code>снять перк</code> — снять экипированный перк\n"+
+    "⚔️ <code>дуэль на мечах</code> — дуэль с ботом в личке или вызов игрока ответом\n"+
+    "📊 <code>дуэль стата</code> — личная статистика дуэлей\n"+
+    "🏆 <code>топ дуэлей</code> — рейтинг чата по победам\n"+
     "👤 <code>профиль</code> — посмотреть профиль\n"+
     "📝 <code>+описание текст</code> — изменить описание\n"+
     "🎁 <code>передать очки 100</code> — передать очки ответом на сообщение\n"+
