@@ -174,8 +174,6 @@ async function ensureSchema(db) {
       "gold REAL NOT NULL DEFAULT 0 CHECK (gold >= 0), " +
       "equipped_item TEXT NOT NULL DEFAULT '', " +
       "description TEXT NOT NULL DEFAULT '', " +
-      "achievements_count INTEGER NOT NULL DEFAULT 0, " +
-      "achievements_total INTEGER NOT NULL DEFAULT 157, " +
       "work_count INTEGER NOT NULL DEFAULT 0 CHECK (work_count >= 0), " +
       "last_work_at INTEGER, " +
       "roulette_available_at INTEGER, " +
@@ -188,8 +186,7 @@ async function ensureSchema(db) {
   const existing = new Set((info.results || []).map((column) => column.name));
   const additions = [
     ["equipped_item", "TEXT NOT NULL DEFAULT ''"],
-    ["achievements_count", "INTEGER NOT NULL DEFAULT 0"],
-    ["achievements_total", "INTEGER NOT NULL DEFAULT 157"],
+    ["description", "TEXT NOT NULL DEFAULT ''"],
     ["roulette_available_at", "INTEGER"],
   ];
 
@@ -210,11 +207,17 @@ async function handleUpdate(update, env) {
     return;
   }
 
+  const descriptionMatch = message.text.trim().match(/^\+описание\s+([\s\S]+)$/i);
   const command = normalizeCommand(message.text);
-  if (!COMMANDS.includes(command)) return;
+  if (!COMMANDS.includes(command) && !descriptionMatch) return;
 
   await ensureSchema(env.shop_db);
   await ensureUser(env.shop_db, message.from);
+
+  if (descriptionMatch) {
+    await handleDescription(message, message.from, env, descriptionMatch[1]);
+    return;
+  }
 
   if (command === "работать" || command === "фарма") {
     await handleWork(message, message.from, env);
@@ -343,8 +346,7 @@ async function handleWork(message, user, env) {
 
 async function handleProfile(message, user, env) {
   const row = await env.shop_db.prepare(
-    "SELECT display_name, balance, gold, equipped_item, description, " +
-    "achievements_count, achievements_total " +
+    "SELECT display_name, balance, gold, equipped_item, description " +
     "FROM users WHERE telegram_id = ?",
   )
     .bind(String(user.id))
@@ -366,11 +368,29 @@ async function handleProfile(message, user, env) {
     "💰 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>\n" +
     "💠 Голд: <b>" + formatGold(row.gold) + "</b>\n" +
     "🏅 Экипировано: " + equipped + "\n\n" +
-    "📝 <i>" + description + "</i>\n\n" +
-    "🏆 Достижения: " + formatNumber(row.achievements_count) + "/" +
-      formatNumber(row.achievements_total);
+    "📝 <i>" + description + "</i>";
 
   await sendMessage(env.BOT_TOKEN, message.chat.id, profile);
+}
+
+async function handleDescription(message, user, env, rawDescription) {
+  const description = rawDescription.trim().replace(/\s+/g, " ").slice(0, 200);
+  if (!description) {
+    await sendMessage(env.BOT_TOKEN, message.chat.id, "Использование: <code>+описание текст</code>");
+    return;
+  }
+
+  await env.shop_db.prepare(
+    "UPDATE users SET description = ? WHERE telegram_id = ?",
+  )
+    .bind(description, String(user.id))
+    .run();
+
+  await sendMessage(
+    env.BOT_TOKEN,
+    message.chat.id,
+    "✅ Описание профиля обновлено.\n📝 " + escapeHtml(description),
+  );
 }
 
 async function handleTop(message, env) {
