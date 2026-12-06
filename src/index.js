@@ -1081,6 +1081,9 @@ function getGroupStartActionCode(command,rawText) {
     ачивки: "achievements", ачивка: "achievements", достижения: "achievements",
     "мои ачивки": "my_achievements", "мои достижения": "my_achievements",
     топ: "top", "топ бота": "top",
+    profile: "profile", shop: "shop", inventory: "inventory",
+    achievements: "achievements", my_achievements: "my_achievements",
+    top: "top", daily_promos: "daily",
   };
   return codes[command] || "general";
 }
@@ -1207,6 +1210,22 @@ async function dispatchCallbackQuery(query, env) {
     rawData: rawData.slice(0, 64),
     normalizedData: String(normalizedQuery.data || "").slice(0, 64),
   }));
+  const callbackChat = query?.message?.chat;
+  const callbackData = String(normalizedQuery.data || "");
+  if (["group","supergroup"].includes(callbackChat?.type) && callbackData.startsWith("gb:")) {
+    const ownerId = callbackData.split(":")[2];
+    if (String(ownerId || "") === String(query.from?.id || "")) {
+      await ensureSchema(env.shop_db);
+      if (!await isGroupUserLinked(env.shop_db,callbackChat.id,query.from.id)) {
+        await answerMenuCallback(env.BOT_TOKEN,query.id,"Сначала открой личный чат и нажми Start.",true);
+        await sendGroupPrivatePrompt(
+          { chat: callbackChat, from: query.from, editMessageId: query.message.message_id },
+          env,"магазин","магазин",
+        );
+        return;
+      }
+    }
+  }
   const handlers = [handleChatAICallback, handleMenuCallback, handleDuelCallback, handleStoreCallback];
   try {
     for (const handler of handlers) {
@@ -1414,6 +1433,10 @@ async function handleMenuCallback(query,env) {
     "home","profile","shop","inventory","achievements","my_achievements","top",
     "promo","daily_promos","duels","duel_bot","duel_stats","duel_top","duel_player",
   ];
+  if (["group","supergroup"].includes(message.chat.type) &&
+      groupAccountActions.includes(action)) {
+    await ensureSchema(env.shop_db);
+  }
   if (["group","supergroup"].includes(message.chat.type) &&
       groupAccountActions.includes(action) &&
       !await isGroupUserLinked(env.shop_db,message.chat.id,query.from.id)) {
