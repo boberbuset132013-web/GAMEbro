@@ -1,14 +1,16 @@
+import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
+
+const BOT_VERSION = "1.0.0";
 const WORK_COOLDOWN_MS = 30 * 60 * 1000;
 const WORK_REWARD_MIN = 300;
 const WORK_REWARD_MAX = 400;
 const WORK_BONUS = 500;
 
 const COMMANDS = [
-  "работать", "фарма",
-  "профиль", "мой профиль",
-  "топ", "топ бота",
-  "рулетка",
-  "мой id", "id",
+  "/start", "start", "помощь", "бот команды", "команды", "меню",
+  "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота",
+  "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
+  "создатели", "мой id", "id",
 ];
 
 export default {
@@ -145,6 +147,7 @@ async function healthCheck(env) {
     return Response.json({
       ok: true,
       bot: "GAMEbro",
+      version: BOT_VERSION,
       database: "connected",
       usersTable: "ready",
       playerCount: Number(row?.total || 0),
@@ -175,8 +178,10 @@ async function ensureSchema(db) {
       "equipped_item TEXT NOT NULL DEFAULT '', " +
       "description TEXT NOT NULL DEFAULT '', " +
       "work_count INTEGER NOT NULL DEFAULT 0 CHECK (work_count >= 0), " +
+      "transfer_count INTEGER NOT NULL DEFAULT 0 CHECK (transfer_count >= 0), " +
+      "login_streak INTEGER NOT NULL DEFAULT 0 CHECK (login_streak >= 0), " +
+      "last_seen_day TEXT, " +
       "last_work_at INTEGER, " +
-      "roulette_available_at INTEGER, " +
       "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP" +
     ")",
   ).run();
@@ -187,7 +192,9 @@ async function ensureSchema(db) {
   const additions = [
     ["equipped_item", "TEXT NOT NULL DEFAULT ''"],
     ["description", "TEXT NOT NULL DEFAULT ''"],
-    ["roulette_available_at", "INTEGER"],
+    ["transfer_count", "INTEGER NOT NULL DEFAULT 0"],
+    ["login_streak", "INTEGER NOT NULL DEFAULT 0"],
+    ["last_seen_day", "TEXT"],
   ];
 
   for (const [name, definition] of additions) {
@@ -197,48 +204,88 @@ async function ensureSchema(db) {
   }
 
   await db.prepare(
-    "CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC)",
+    "CREATE TABLE IF NOT EXISTS user_achievements (" +
+      "telegram_id TEXT NOT NULL, achievement_id TEXT NOT NULL, " +
+      "awarded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+      "PRIMARY KEY (telegram_id, achievement_id)" +
+    ")",
   ).run();
+
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_user_achievements_user ON user_achievements(telegram_id)").run();
 }
 
 async function handleUpdate(update, env) {
   const message = update?.message;
-  if (!message?.chat?.id || !message?.from?.id || typeof message.text !== "string") {
-    return;
-  }
+  if (!message?.chat?.id || !message?.from?.id || typeof message.text !== "string") return;
 
-  const descriptionMatch = message.text.trim().match(/^\+описание\s+([\s\S]+)$/i);
-  const command = normalizeCommand(message.text);
-  if (!COMMANDS.includes(command) && !descriptionMatch) return;
+  const rawText = message.text.trim();
+  const lowered = rawText.toLowerCase();
+  const startCommand = lowered === "/start" || lowered.startsWith("/start ") || lowered.startsWith("/start@");
+  const descriptionText = lowered.startsWith("+описание ") ? rawText.slice(11).trim() : "";
+  const hasDescription = Boolean(descriptionText);
+  const parts = rawText.split(/\s+/);
+  const transferPrefix = parts[0]?.toLowerCase() === "передать" && parts[1]?.toLowerCase() === "очки";
+  const transferAmount = /^\d+$/.test(parts[2] || "") ? Number(parts[2]) : null;
+  const transferUsername = parts[3]?.startsWith("@") ? parts[3].slice(1) : null;
+  const transferMatch = transferAmount ? [rawText, String(transferAmount), transferUsername] : null;
+  const command = startCommand ? "start" : normalizeCommand(rawText);
 
+  if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix) return;
   await ensureSchema(env.shop_db);
   await ensureUser(env.shop_db, message.from);
 
-  if (descriptionMatch) {
-    await handleDescription(message, message.from, env, descriptionMatch[1]);
+  const daily = await trackDailyLogin(env.shop_db, message.from.id);
+  await checkDailyAchievements(env.shop_db, message.from.id, Number(daily?.login_streak || 0), message.chat.id, env);
+
+  if (hasDescription) {
+    await handleDescription(message, message.from, env, descriptionText);
     return;
   }
-
+  if (transferPrefix) {
+    await handleTransfer(message, message.from, env, transferMatch);
+    return;
+  }
+  if (command === "start") {
+    await handleStart(message, message.from, env);
+    return;
+  }
+  if (command === "помощь" || command === "бот команды" || command === "команды") {
+    await awardAchievement(env, message.from.id, "help_1", message.chat.id);
+    await handleHelp(message, env);
+    return;
+  }
+  if (command === "меню") {
+    await awardAchievement(env, message.from.id, "menu_1", message.chat.id);
+    await handleHelp(message, env);
+    return;
+  }
+  if (command === "создатели") {
+    await awardAchievement(env, message.from.id, "creators", message.chat.id);
+    const creatorId = env.CREATOR_TELEGRAM_ID ? "<code>" + escapeHtml(String(env.CREATOR_TELEGRAM_ID)) + "</code>" : "не указан в настройках Worker";
+    await sendMessage(env.BOT_TOKEN, message.chat.id, "👑 <b>Создатель GAMEbro</b>\nID: " + creatorId);
+    return;
+  }
+  if (command === "ачивки" || command === "ачивка" || command === "достижения") {
+    await handleAchievements(message, env, false);
+    return;
+  }
+  if (command === "мои ачивки" || command === "мои достижения") {
+    await handleAchievements(message, env, true);
+    return;
+  }
   if (command === "работать" || command === "фарма") {
     await handleWork(message, message.from, env);
     return;
   }
-
   if (command === "профиль" || command === "мой профиль") {
     await handleProfile(message, message.from, env);
     return;
   }
-
   if (command === "топ" || command === "топ бота") {
     await handleTop(message, env);
     return;
   }
-
-  if (command === "рулетка") {
-    await handleRoulette(message, message.from, env);
-    return;
-  }
-
   if (command === "мой id" || command === "id") {
     await sendMessage(env.BOT_TOKEN, message.chat.id, "🆔 Твой Telegram ID: <code>" + escapeHtml(String(message.from.id)) + "</code>");
   }
@@ -346,7 +393,7 @@ async function handleWork(message, user, env) {
 
 async function handleProfile(message, user, env) {
   const row = await env.shop_db.prepare(
-    "SELECT display_name, balance, gold, equipped_item, description " +
+    "SELECT display_name, balance, gold, equipped_item, description, work_count, transfer_count, login_streak " +
     "FROM users WHERE telegram_id = ?",
   )
     .bind(String(user.id))
@@ -367,7 +414,9 @@ async function handleProfile(message, user, env) {
     role + "\n" +
     "💰 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>\n" +
     "💠 Голд: <b>" + formatGold(row.gold) + "</b>\n" +
-    "🏅 Экипировано: " + equipped + "\n\n" +
+    "🏅 Экипировано: " + equipped + "\n" +
+    "🧰 Работ: <b>" + formatNumber(row.work_count) + "</b> | Передач: <b>" + formatNumber(row.transfer_count) + "</b>\n" +
+    "🔥 Серия входов: <b>" + formatNumber(row.login_streak) + " дн.</b>\n\n" +
     "📝 <i>" + description + "</i>";
 
   await sendMessage(env.BOT_TOKEN, message.chat.id, profile);
@@ -380,17 +429,210 @@ async function handleDescription(message, user, env, rawDescription) {
     return;
   }
 
+  const previous = await env.shop_db.prepare("SELECT description FROM users WHERE telegram_id = ?")
+    .bind(String(user.id)).first();
+
   await env.shop_db.prepare(
     "UPDATE users SET description = ? WHERE telegram_id = ?",
   )
     .bind(description, String(user.id))
     .run();
 
+  if (!previous?.description) await awardAchievement(env, user.id, "profile_desc_1", message.chat.id);
+
   await sendMessage(
     env.BOT_TOKEN,
     message.chat.id,
     "✅ Описание профиля обновлено.\n📝 " + escapeHtml(description),
   );
+}
+
+
+async function trackDailyLogin(db, userId) {
+  await db.prepare(
+    "UPDATE users SET login_streak = CASE " +
+      "WHEN last_seen_day = date('now') THEN login_streak " +
+      "WHEN last_seen_day = date('now', '-1 day') THEN login_streak + 1 ELSE 1 END, " +
+      "last_seen_day = date('now') WHERE telegram_id = ?",
+  ).bind(String(userId)).run();
+  return await db.prepare("SELECT login_streak FROM users WHERE telegram_id = ?")
+    .bind(String(userId)).first();
+}
+
+async function checkDailyAchievements(db, userId, streak, chatId, env) {
+  for (const [n,id] of [[7,"streak_7"],[30,"streak_30"],[100,"streak_100"],[365,"dedicated"],[500,"daily_500"]]) {
+    if (streak >= n) await awardAchievement(env,userId,id,chatId);
+  }
+}
+
+async function checkWorkAchievements(db,userId,count,chatId,env) {
+  for (const item of ACHIEVEMENTS) if (item.metric==="work_count" && count>=item.threshold) {
+    await awardAchievement(env,userId,item.id,chatId);
+  }
+}
+
+async function checkBalanceAchievements(db,userId,chatId,env) {
+  const row=await db.prepare("SELECT balance FROM users WHERE telegram_id=?").bind(String(userId)).first();
+  let balance=Number(row?.balance||0);
+  for (const item of ACHIEVEMENTS) if (item.metric==="balance" && balance>=item.threshold) {
+    const awarded=await awardAchievement(env,userId,item.id,chatId);
+    if(awarded && item.rewardType==="points") balance+=item.reward;
+  }
+}
+
+async function awardAchievement(env,userId,achievementId,chatId=null,checkMeta=true) {
+  const item=ACHIEVEMENTS_BY_ID[achievementId];
+  if(!item) return false;
+  const inserted=await env.shop_db.prepare(
+    "INSERT OR IGNORE INTO user_achievements(telegram_id,achievement_id) VALUES(?,?)",
+  ).bind(String(userId),achievementId).run();
+  if(Number(inserted.meta?.changes||0)===0) return false;
+
+  let rewardText="";
+  if(item.rewardType==="points" && item.reward>0) {
+    await env.shop_db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?")
+      .bind(item.reward,String(userId)).run();
+    rewardText="\n💰 +"+formatNumber(item.reward)+"🌀";
+  } else if(item.rewardType==="gold" && item.reward>0) {
+    await env.shop_db.prepare("UPDATE users SET gold=gold+? WHERE telegram_id=?")
+      .bind(item.reward,String(userId)).run();
+    rewardText="\n💠 +"+formatNumber(item.reward)+" голд";
+  }
+
+  const note="🏆 <b>Новое достижение!</b>\n\n"+item.emoji+" <b>"+escapeHtml(item.name)+"</b>\n"+
+    "<i>"+escapeHtml(item.description)+"</i>"+rewardText;
+  try { await sendMessage(env.BOT_TOKEN,userId,note); }
+  catch { if(chatId) { try { await sendMessage(env.BOT_TOKEN,chatId,note); } catch {} } }
+
+  if(checkMeta && !achievementId.startsWith("ach_")) {
+    const row=await env.shop_db.prepare("SELECT COUNT(*) AS total FROM user_achievements WHERE telegram_id=?")
+      .bind(String(userId)).first();
+    const total=Number(row?.total||0);
+    for(const [n,id] of [[1,"ach_1"],[10,"ach_10"],[25,"ach_25"],[50,"ach_50"],[75,"ach_75"],[100,"ach_100"]]) {
+      if(total>=n) await awardAchievement(env,userId,id,chatId,false);
+    }
+    const today=await env.shop_db.prepare(
+      "SELECT COUNT(*) AS total FROM user_achievements WHERE telegram_id=? AND date(awarded_at)=date('now')",
+    ).bind(String(userId)).first();
+    if(Number(today?.total||0)>=10) await awardAchievement(env,userId,"perfect_day",chatId,false);
+  }
+  return true;
+}
+
+async function handleAchievements(message,env,onlyEarned) {
+  const result=await env.shop_db.prepare("SELECT achievement_id FROM user_achievements WHERE telegram_id=?")
+    .bind(String(message.from.id)).all();
+  const earned=new Set((result.results||[]).map((row)=>row.achievement_id));
+  const selected=onlyEarned?ACHIEVEMENTS.filter((item)=>earned.has(item.id)):ACHIEVEMENTS;
+  if(onlyEarned && selected.length===0) {
+    await sendMessage(env.BOT_TOKEN,message.chat.id,"🏆 У тебя пока нет достижений (0/"+ACHIEVEMENTS.length+").");
+    return;
+  }
+  const rows=selected.map((item)=>{
+    const mark=earned.has(item.id)?"✅":"▫️";
+    const reward=item.rewardType==="points"?" · +"+formatNumber(item.reward)+"🌀":
+      item.rewardType==="gold"?" · +"+formatNumber(item.reward)+" голд":"";
+    return mark+" "+item.emoji+" <b>"+escapeHtml(item.name)+"</b> — <i>"+escapeHtml(item.description)+"</i>"+reward;
+  });
+  const heading=onlyEarned?"🏆 <b>ТВОИ ДОСТИЖЕНИЯ ("+earned.size+"/"+ACHIEVEMENTS.length+")</b>\n\n":
+    "🏆 <b>ДОСТИЖЕНИЯ GAMEbro ("+earned.size+"/"+ACHIEVEMENTS.length+")</b>\n\n";
+  await sendChunkedMessage(env.BOT_TOKEN,message.chat.id,heading+rows.join("\n"));
+}
+
+async function sendChunkedMessage(token,chatId,text,maxLength=3500) {
+  let part="";
+  for(const line of text.split("\n")) {
+    const candidate=part?part+"\n"+line:line;
+    if(candidate.length>maxLength && part) { await sendMessage(token,chatId,part); part=line; }
+    else part=candidate;
+  }
+  if(part) await sendMessage(token,chatId,part);
+}
+
+async function handleStart(message,user,env) {
+  await checkBalanceAchievements(env.shop_db,user.id,message.chat.id,env);
+  await sendMessage(env.BOT_TOKEN,message.chat.id,
+    "🎮 <b>Добро пожаловать в GAMEbro 1.0.0!</b>\nПрофиль и баланс уже готовы. Напиши «помощь», чтобы увидеть команды.\n🏆 Достижения: «ачивки».");
+}
+
+async function handleHelp(message,env) {
+  const text="🎮 <b>КОМАНДЫ GAMEbro 1.0.0</b>\n\n"+
+    "💼 <code>работать</code> — награда раз в 30 минут\n"+
+    "👤 <code>профиль</code> — посмотреть профиль\n"+
+    "📝 <code>+описание текст</code> — изменить описание\n"+
+    "🎁 <code>передать очки 100</code> — передать очки ответом на сообщение\n"+
+    "🎁 <code>передать очки 100 @username</code> — передать по username\n"+
+    "🏆 <code>ачивки</code> — список достижений\n"+
+    "🏅 <code>мои ачивки</code> — полученные достижения\n"+
+    "📊 <code>топ</code> — рейтинг игроков\n"+
+    "🆔 <code>мой id</code> — показать Telegram ID";
+  await sendMessage(env.BOT_TOKEN,message.chat.id,text);
+}
+
+async function handleTransfer(message,user,env,match) {
+  if(!match) {
+    await sendMessage(env.BOT_TOKEN,message.chat.id,
+      "❌ Формат: <code>передать очки 100</code> (ответом на сообщение) или <code>передать очки 100 @username</code>.");
+    return;
+  }
+  const amount=Number(match[1]);
+  if(!Number.isSafeInteger(amount)||amount<=0||amount>1000000000) {
+    await sendMessage(env.BOT_TOKEN,message.chat.id,"❌ Сумма должна быть от 1 до 1 000 000 000🌀.");
+    return;
+  }
+  let recipientId=null,recipientName="Игрок";
+  const replied=message.reply_to_message?.from;
+  if(replied&&!replied.is_bot) {
+    recipientId=String(replied.id);
+    recipientName=[replied.first_name,replied.last_name].filter(Boolean).join(" ")||"Игрок";
+  } else if(match[2]) {
+    const found=await env.shop_db.prepare(
+      "SELECT telegram_id,display_name,username FROM users WHERE username=? COLLATE NOCASE",
+    ).bind(match[2]).first();
+    if(found) { recipientId=String(found.telegram_id); recipientName=found.username?"@"+found.username:found.display_name||"Игрок"; }
+  }
+  if(!recipientId||recipientId===String(user.id)) {
+    await sendMessage(env.BOT_TOKEN,message.chat.id,"❌ Укажи другого зарегистрированного игрока.");
+    return;
+  }
+  const exists=await env.shop_db.prepare("SELECT telegram_id FROM users WHERE telegram_id=?")
+    .bind(recipientId).first();
+  if(!exists) {
+    await sendMessage(env.BOT_TOKEN,message.chat.id,"❌ Получатель ещё не запускал GAMEbro. Пусть отправит /start.");
+    return;
+  }
+
+  const debit=await env.shop_db.prepare(
+    "UPDATE users SET balance=balance-?,transfer_count=transfer_count+1 WHERE telegram_id=? AND balance>=?",
+  ).bind(amount,String(user.id),amount).run();
+  if(Number(debit.meta?.changes||0)===0) {
+    const sender=await env.shop_db.prepare("SELECT balance FROM users WHERE telegram_id=?").bind(String(user.id)).first();
+    await sendMessage(env.BOT_TOKEN,message.chat.id,"❌ Недостаточно очков. Баланс: <b>"+formatNumber(sender?.balance||0)+"🌀</b>.");
+    return;
+  }
+  const credit=await env.shop_db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?")
+    .bind(amount,recipientId).run();
+  if(Number(credit.meta?.changes||0)===0) {
+    await env.shop_db.prepare("UPDATE users SET balance=balance+?,transfer_count=transfer_count-1 WHERE telegram_id=?")
+      .bind(amount,String(user.id)).run();
+    throw new Error("Transfer recipient update failed; sender was refunded.");
+  }
+
+  const sender=await env.shop_db.prepare("SELECT balance,transfer_count FROM users WHERE telegram_id=?")
+    .bind(String(user.id)).first();
+  await sendMessage(env.BOT_TOKEN,message.chat.id,
+    "🎁 Передано <b>"+formatNumber(amount)+"🌀</b> игроку <b>"+escapeHtml(recipientName)+"</b>.\n"+
+    "💰 Твой баланс: <b>"+formatNumber(sender?.balance||0)+"🌀</b>");
+
+  for(const [n,id] of [[1,"transfer_1"],[10,"transfer_10"],[50,"transfer_50"],[100,"transfer_100"],[500,"transfer_500"]]) {
+    if(Number(sender?.transfer_count||0)>=n) await awardAchievement(env,user.id,id,message.chat.id);
+  }
+  await checkBalanceAchievements(env.shop_db,user.id,message.chat.id,env);
+  await checkBalanceAchievements(env.shop_db,recipientId,message.chat.id,env);
+  try {
+    await sendMessage(env.BOT_TOKEN,recipientId,
+      "🎁 Тебе передали <b>"+formatNumber(amount)+"🌀</b> от <b>"+escapeHtml(message.from.first_name||"Игрок")+"</b>.");
+  } catch {}
 }
 
 async function handleTop(message, env) {
@@ -416,54 +658,6 @@ async function handleTop(message, env) {
     env.BOT_TOKEN,
     message.chat.id,
     "🏆 <b>ТОП ИГРОКОВ GAMEbro</b>\n\n" + lines.join("\n"),
-  );
-}
-
-async function handleRoulette(message, user, env) {
-  const now = Date.now();
-  const passed = randomInt(1, 100) <= 50;
-  const cooldownMs = passed ? 30 * 1000 : 5 * 60 * 1000;
-
-  const reservation = await env.shop_db.prepare(
-    "UPDATE users SET roulette_available_at = ? WHERE telegram_id = ? " +
-    "AND (roulette_available_at IS NULL OR roulette_available_at <= ?)",
-  )
-    .bind(now + cooldownMs, String(user.id), now)
-    .run();
-
-  if (Number(reservation.meta?.changes || 0) === 0) {
-    const row = await env.shop_db.prepare(
-      "SELECT roulette_available_at FROM users WHERE telegram_id = ?",
-    )
-      .bind(String(user.id))
-      .first();
-
-    const remaining = Math.max(1000, Number(row?.roulette_available_at || now) - now);
-    await sendMessage(
-      env.BOT_TOKEN,
-      message.chat.id,
-      "⏳ Рулетка пока недоступна. Попробуй через <b>" + formatDuration(remaining) + "</b>.",
-    );
-    return;
-  }
-
-  if (passed) {
-    await sendMessage(
-      env.BOT_TOKEN,
-      message.chat.id,
-      "✅ <b>ТЕБЯ НЕ ЗАДЕЛО!</b>\n" +
-        "На этот раз повезло. Следующая прокрутка через 30 секунд.\n" +
-        "💰 Баланс не изменился.",
-    );
-    return;
-  }
-
-  await sendMessage(
-    env.BOT_TOKEN,
-    message.chat.id,
-    "🧊 <b>НЕ ПОВЕЗЛО!</b>\n" +
-      "Игровая заморозка: команда «рулетка» недоступна 5 минут.\n" +
-      "💰 Баланс не изменился.",
   );
 }
 
