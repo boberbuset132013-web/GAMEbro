@@ -183,7 +183,6 @@ async function setupWebhook(request, env) {
 }
 
 async function healthCheck(env, workerOrigin) {
-  await ensureWebhookSubscriptions(env, workerOrigin, true);
   const webhook = await getWebhookDiagnostics(env, workerOrigin);
   const buttons = getButtonDiagnostics(webhook);
   if (!env.shop_db) {
@@ -267,50 +266,6 @@ function getButtonDiagnostics(webhook) {
     endToEndTestHint: "Для полной проверки нажми настоящую inline-кнопку в Telegram и проверь логи Worker.",
     issues,
   };
-}
-
-async function ensureWebhookSubscriptions(env, workerOrigin, force = false) {
-  if (!env.BOT_TOKEN || !workerOrigin) return false;
-  const now = Date.now();
-  if (!force && now - lastWebhookRepairAt < 5 * 60 * 1000) return false;
-  lastWebhookRepairAt = now;
-
-  try {
-    const infoResponse = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/getWebhookInfo");
-    const infoPayload = await infoResponse.json();
-    if (!infoResponse.ok || infoPayload?.ok !== true) {
-      console.error("Webhook auto-repair check failed:", infoPayload?.description || infoResponse.status);
-      return false;
-    }
-    const info = infoPayload.result || {};
-    const expectedUrl = new URL("/telegram", workerOrigin).toString();
-    const allowed = Array.isArray(info.allowed_updates) ? info.allowed_updates : [];
-    const needsRepair = info.url !== expectedUrl || !allowed.includes("callback_query");
-    if (!needsRepair) return true;
-
-    const payload = {
-      url: expectedUrl,
-      allowed_updates: ["message", "callback_query"],
-      drop_pending_updates: false,
-    };
-    if (env.TELEGRAM_WEBHOOK_SECRET) payload.secret_token = env.TELEGRAM_WEBHOOK_SECRET;
-
-    const setResponse = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/setWebhook", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const setPayload = await setResponse.json();
-    if (!setResponse.ok || setPayload?.ok !== true) {
-      console.error("Webhook auto-repair failed:", setPayload?.description || setResponse.status);
-      return false;
-    }
-    console.log("Webhook subscriptions repaired:", JSON.stringify({ url: expectedUrl, callbackQueries: true }));
-    return true;
-  } catch (error) {
-    console.error("Webhook auto-repair error:", error?.message || "Unknown error");
-    return false;
-  }
 }
 
 async function getWebhookDiagnostics(env, workerOrigin) {
