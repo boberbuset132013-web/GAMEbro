@@ -3,6 +3,8 @@ const FAQ = ["что умеет GAMEbro :: Доступны профиль и б
 
 const STOP = new Set(["как","что","где","когда","почему","можно","ли","у","в","на","и","а","это","мне","мой","моя","мои","для","есть","бот","gamebro","пожалуйста","подскажи","расскажи","скажи"]);
 
+export const GAMEBRO_AI_GUIDE_LINES = FAQ.length;
+
 export function getGamebroKnowledge(question, limit = 7) {
   const tokens = String(question || "").toLowerCase().replace(/ё/g, "е").match(/[a-zа-я0-9_]+/g) || [];
   const query = [...new Set(tokens.filter((token) => token.length > 2 && !STOP.has(token)))];
