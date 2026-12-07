@@ -648,7 +648,8 @@ async function startCast(env,chatId,userId,messageId) {
     const drained=getPullDrain(state.pull,Date.now());
     state.pull.force=drained.force;
     state.pull.drainedTicks=drained.drainedTicks;
-    if(now>=Number(state.pull.startedAt||now)+PULL_FIRST_DELAY_SECONDS&&state.pull.force<=0) {
+    const pullStartedAtMs=Number(state.pull.startedAtMs || Number(state.pull.startedAt || now)*1000);
+    if(Date.now()>=pullStartedAtMs+PULL_FIRST_DELAY_MS&&state.pull.force<=0) {
       state.pull=null;
       state.cooldownUntil=now+CAST_COOLDOWN_SECONDS;
       if(!await savePlayer(env.shop_db,userId,player)) return await sendText(env,chatId,"Состояние рыбалки обновилось. Открой меню ещё раз.",null,messageId);
@@ -667,7 +668,7 @@ async function startCast(env,chatId,userId,messageId) {
       if(!await savePlayer(env.shop_db,userId,player)) return await sendText(env,chatId,"Состояние рыбалки обновилось. Открой меню ещё раз.",null,messageId);
       return await sendText(env,chatId,"💨 <b>Заброс завершён.</b>\n\nОкно подсечки или время выбора направления истекло. Кулдаун — 15 секунд.",[[backButton(userId)]],messageId);
     }
-    const action=cast.phase==="choose_spot"?"Выбери место заброса.":"Нажми «Проверить поклёвку» после указанного времени.";
+    const action=cast.phase==="choose_spot"?"Выбери место заброса.":"Нажми «Подсечь», когда клюнет. На подсечку даётся 3 секунды.";
     return await sendText(env,chatId,"У тебя уже есть активная удочка. "+action,cast.phase==="choose_spot"?spotKeyboard(userId,cast.id):[[fishButton("❗ Подсечь",userId,"hook",cast.id)],[backButton(userId)]],messageId);
   }
   if(now<state.cooldownUntil) return await sendText(env,chatId,"⏳ Подожди "+formatWait(state.cooldownUntil-now)+".",null,messageId);
