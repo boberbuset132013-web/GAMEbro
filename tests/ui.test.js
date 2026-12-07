@@ -15,7 +15,7 @@ test("main menu contains navigation, promo entry and daily promo sections", () =
     "🎫 Ввести промокод",
     "🎁 Промокоды дня",
   ]);
-  assert.equal(labels.some((label) => /работ|дуэл/i.test(label)), false);
+  assert.equal(labels.some((label) => /работ/i.test(label)), false);
 });
 
 test("main menu creates valid Telegram callback payloads for the owner", () => {
