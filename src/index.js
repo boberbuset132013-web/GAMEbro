@@ -608,7 +608,7 @@ async function handleWork(message, user, env) {
   const db = env.shop_db;
   const now = Date.now();
   const player = await db.prepare(
-    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until FROM users WHERE telegram_id = ?",
+    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount FROM users WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
   const storedPerk = String(player?.equipped_item || "");
   let equippedPerk = "";
@@ -663,14 +663,20 @@ async function handleWork(message, user, env) {
   const medallionBonus = equippedPerk === "medallion"
     ? Math.round((reward + perkBonus) * 0.18)
     : 0;
-  const subtotal = reward + perkBonus + medallionBonus;
-  const chefBuffActive = Number(player?.chef_buff_until || 0) > Math.floor(now / 1000);
+  const nowSeconds = Math.floor(now / 1000);
+  const nextWorkBonus = Number(player?.work_bonus_until || 0) > nowSeconds ? Number(player?.work_bonus_amount || 0) : 0;
+  const flatWorkBonus = Number(player?.work_flat_until || 0) > nowSeconds ? Number(player?.work_flat_amount || 0) : 0;
+  const subtotal = reward + perkBonus + medallionBonus + nextWorkBonus + flatWorkBonus;
+  const chefBuffActive = Number(player?.chef_buff_until || 0) > nowSeconds;
   const chefBuffBonus = chefBuffActive ? Math.round(subtotal * 0.15) : 0;
   const totalReward = subtotal + chefBuffBonus;
   await db.prepare(
-    "UPDATE users SET balance = balance + ?, work_count = work_count + 1 WHERE telegram_id = ?",
+    "UPDATE users SET balance = balance + ?, work_count = work_count + 1, " +
+    "work_bonus_amount = CASE WHEN work_bonus_until > ? THEN 0 ELSE work_bonus_amount END, " +
+    "work_bonus_until = CASE WHEN work_bonus_until > ? THEN 0 ELSE work_bonus_until END " +
+    "WHERE telegram_id = ?",
   )
-    .bind(totalReward, String(user.id))
+    .bind(totalReward, nowSeconds, nowSeconds, String(user.id))
     .run();
 
   const row = await db.prepare(
@@ -689,6 +695,8 @@ async function handleWork(message, user, env) {
       "💰 Базовая выплата: <b>" + formatNumber(reward) + "🌀</b>" +
       (perkBonus ? "\n🧢 Бонус шапки: +" + formatNumber(perkBonus) + "🌀" : "") +
       (medallionBonus ? "\n🏅 Бонус экипированного медальона (+18%): +" + formatNumber(medallionBonus) + "🌀" : "") +
+      (nextWorkBonus ? "\n🎁 Разовый бонус предмета: +" + formatNumber(nextWorkBonus) + "🌀" : "") +
+      (flatWorkBonus ? "\n✨ Бонус предмета: +" + formatNumber(flatWorkBonus) + "🌀" : "") +
       (chefBuffBonus ? "\n👨‍🍳 Бонус повара (+15%): +" + formatNumber(chefBuffBonus) + "🌀" : "") + "\n" +
       "✅ Получено за работу: <b>" + formatNumber(totalReward) + "🌀</b>\n" +
       "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>",
