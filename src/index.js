@@ -489,6 +489,7 @@ async function handleUpdate(update, env) {
   const aiAddressed = message.chat.type !== "private" &&
     (/^бот(?:[\s,:!?-]+|$)/i.test(rawText) ||
      /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
+      /^\/search(?:@\w+)?(?:\s|$)/i.test(rawText) ||
      Boolean(message.reply_to_message?.from?.is_bot));
   if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate &&
