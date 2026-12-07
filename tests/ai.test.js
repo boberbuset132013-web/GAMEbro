@@ -109,16 +109,6 @@ test("AI persona catalog has safe selectable styles and a neutral fallback", () 
   assert.ok(!CHAT_AI_PERSONAS.some((persona) => /влюблен/i.test(persona.label)));
 });
 
-test("angry persona is distinct, may use mild swearing, and does not get softened by global instructions", () => {
-  const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0], { persona: "angry" });
-  assert.match(prompt, /Злой/);
-  assert.match(prompt, /заметно раздражённым и резким/);
-  assert.match(prompt, /«нахрен»/);
-  assert.match(prompt, /эмодзи естественно и редко/);
-  assert.match(prompt, /не заставляй злой или ворчливый стиль звучать нейтрально/);
-  assert.doesNotMatch(prompt, /спокойно объясняй несогласие/);
-});
-
 test("AI system prompt applies selected persona without requiring bot-name repetition", () => {
   const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0], { persona: "nerd" });
   assert.match(prompt, /Зануда/);

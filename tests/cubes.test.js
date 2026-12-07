@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isCubesMessage, resolveCubesRoll } from "../src/cubes.js";
+import { CUBES_COST, isCubesMessage, resolveCubesRoll } from "../src/cubes.js";
+
+test("cubes require a 50-point stake", () => { assert.equal(CUBES_COST, 50); });
 
 test("cube command aliases are recognized", () => {
   for (const command of ["кубы", "кубики", "cubes", "/cubes"]) assert.equal(isCubesMessage(command), true);
