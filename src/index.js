@@ -678,6 +678,8 @@ async function handleWork(message, user, env) {
   const chefBuffActive = Number(player?.chef_buff_until || 0) > nowSeconds;
   const chefBuffBonus = chefBuffActive ? Math.round(subtotal * 0.15) : 0;
   const totalReward = subtotal + chefBuffBonus;
+  const bonusExplanation = totalReward > 300
+    ? "\nℹ️ Базовая выплата — 100–300🌀. Остальное начислено активными бонусами предметов и перков." : "";
   await db.prepare(
     "UPDATE users SET balance = balance + ?, work_count = work_count + 1, " +
     "work_bonus_amount = CASE WHEN work_bonus_until = ? AND work_bonus_amount = ? AND work_bonus_until > ? THEN 0 ELSE work_bonus_amount END, " +
@@ -705,7 +707,7 @@ async function handleWork(message, user, env) {
       (medallionBonus ? "\n🏅 Бонус экипированного медальона (+18%): +" + formatNumber(medallionBonus) + "🌀" : "") +
       (nextWorkBonus ? "\n🎁 Разовый бонус предмета: +" + formatNumber(nextWorkBonus) + "🌀" : "") +
       (flatWorkBonus ? "\n✨ Бонус предмета: +" + formatNumber(flatWorkBonus) + "🌀" : "") +
-      (chefBuffBonus ? "\n👨‍🍳 Бонус повара (+15%): +" + formatNumber(chefBuffBonus) + "🌀" : "") + "\n" +
+      (chefBuffBonus ? "\n👨‍🍳 Бонус повара (+15%): +" + formatNumber(chefBuffBonus) + "🌀" : "") + bonusExplanation + "\n" +
       "✅ Получено за работу: <b>" + formatNumber(totalReward) + "🌀</b>\n" +
       "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>",
   );
