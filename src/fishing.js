@@ -711,7 +711,7 @@ function spotKeyboard(owner,castId) {
     fishButton("⬅️ Влево",owner,"spot",castId,"left"),
     fishButton("🎯 Центр",owner,"spot",castId,"center"),
     fishButton("➡️ Вправо",owner,"spot",castId,"right"),
-  ],[backButton(owner)]];
+  ]];
 }
 async function chooseSpot(env,query,userId,castId,spot) {
   const chatId=query.message.chat.id,messageId=query.message.message_id;
@@ -748,7 +748,7 @@ async function chooseSpot(env,query,userId,castId,spot) {
   if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Заброс обновился. Попробуй ещё раз.",true);
   await answerCallback(env,query,"Заброс отправлен!");
   return await sendText(env,chatId,
-    "🎣 Удочка заброшена "+(spot==="left"?"влево ⬅️":spot==="right"?"вправо ➡️":"по центру 🎯")+"!\n📏 Дистанция: <b>"+distance+"</b>\n\nКогда клюнет, нажми <b>«Подсечь»</b>. На подсечку даётся <b>3 секунды</b>.\n\nПосле успешной подсечки начнётся мини-игра на тягу.",
+    "🎣 Удочка заброшена "+(spot==="left"?"влево ⬅️":spot==="right"?"вправо ➡️":"по центру 🎯")+"!\n📏 Дистанция: <b>"+distance+"</b>\n\n⏳ Ожидай поклёвку. Нажми «Проверить клёв» — когда рыба клюнет, появится кнопка «Подсечь». На подсечку даётся <b>3 секунды</b>.\n\nПосле успешной подсечки начнётся мини-игра: нажимай 🎯, чтобы набирать силу тяги.",
     [[fishButton("🔎 Проверить клёв",userId,"checkbite",cast.id)]],messageId);
 }
 function buildPull(state,kind,details,now) {
