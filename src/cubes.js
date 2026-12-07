@@ -61,33 +61,12 @@ export async function handleCubesMessage(message, env) {
     return true;
   }
 
+  const dice = [];
   try {
-    const dice = [];
     for (let index = 0; index < 3; index += 1) {
       const result = await sendDice(env.BOT_TOKEN, message.chat.id);
       dice.push(result.dice.value);
     }
-
-    const reward = randomInt(CUBES_REWARD_MIN, CUBES_REWARD_MAX);
-    const outcome = resolveCubesRoll(dice, reward);
-
-    if (outcome.won) {
-      await db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ?")
-        .bind(outcome.reward, userId).run();
-    }
-
-    const user = await db.prepare("SELECT balance FROM users WHERE telegram_id = ?").bind(userId).first();
-    const diceFaces = dice.map((value) => ["⚀","⚁","⚂","⚃","⚄","⚅"][value - 1]).join(" + ");
-    const outcomeText = outcome.won
-      ? "🎉 <b>Победа!</b> Начислено: <b>+" + outcome.reward + "🌀</b>"
-      : "Не хватило до победы. Списано <b>50🌀</b> за попытку.";
-    await sendMessage(env.BOT_TOKEN, message.chat.id,
-      "🎲 <b>КУБЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n" +
-      diceFaces + " = <b>" + outcome.total + "</b>\n\n" +
-      outcomeText + "\n" +
-      "💰 Баланс: <b>" + formatNumber(user?.balance || 0) + "🌀</b>\n" +
-      "🏆 Для победы нужно набрать 13 или больше.\n" +
-      "⏳ Следующий бросок через 60 секунд.");
   } catch (error) {
     await db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ?")
       .bind(CUBES_COST, userId).run();
@@ -95,6 +74,26 @@ export async function handleCubesMessage(message, env) {
       .bind(userId, now).run();
     throw error;
   }
+
+  const reward = randomInt(CUBES_REWARD_MIN, CUBES_REWARD_MAX);
+  const outcome = resolveCubesRoll(dice, reward);
+  if (outcome.won) {
+    await db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ?")
+      .bind(outcome.reward, userId).run();
+  }
+
+  const user = await db.prepare("SELECT balance FROM users WHERE telegram_id = ?").bind(userId).first();
+  const diceFaces = dice.map((value) => ["⚀","⚁","⚂","⚃","⚄","⚅"][value - 1]).join(" + ");
+  const outcomeText = outcome.won
+    ? "🎉 <b>Победа!</b> Начислено: <b>+" + outcome.reward + "🌀</b>"
+    : "Не хватило до победы. Списано <b>50🌀</b> за попытку.";
+  await sendMessage(env.BOT_TOKEN, message.chat.id,
+    "🎲 <b>КУБЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n" +
+    diceFaces + " = <b>" + outcome.total + "</b>\n\n" +
+    outcomeText + "\n" +
+    "💰 Баланс: <b>" + formatNumber(user?.balance || 0) + "🌀</b>\n" +
+    "🏆 Для победы нужно набрать 13 или больше.\n" +
+    "⏳ Следующий бросок через 60 секунд.");
   return true;
 }
 
