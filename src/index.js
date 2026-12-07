@@ -193,7 +193,6 @@ async function healthCheck(env, workerOrigin) {
   }
 
   try {
-    await ensureSchema(env.shop_db);
     const row = await env.shop_db.prepare("SELECT COUNT(*) AS total FROM users").first();
     return Response.json({
       ok: true,
@@ -394,18 +393,6 @@ async function initializeSchema(db) {
     ")",
   ).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_chat_ai_messages_chat ON chat_ai_messages(chat_id, id DESC)").run();
-
-  // Remove promo codes from the previous release that awarded perks or upgrades.
-  // Keep the user's existing inventory untouched.
-  await db.prepare(
-    "DELETE FROM promo_redemptions WHERE code IN (" +
-      "SELECT code FROM promo_codes WHERE reward_item IN " +
-      "('diamond','rubber_band','backpack','medallion','lollipop','soda_hat','chef_hat'))",
-  ).run();
-  await db.prepare(
-    "DELETE FROM promo_codes WHERE reward_item IN " +
-      "('diamond','rubber_band','backpack','medallion','lollipop','soda_hat','chef_hat')",
-  ).run();
 
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_user_achievements_user ON user_achievements(telegram_id)").run();
