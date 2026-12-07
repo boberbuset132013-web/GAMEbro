@@ -88,7 +88,7 @@ export function normalizeLegacyCallbackData(data) {
   }
 
   match = value.match(/^buy_(small_gift|big_gift|iron|foodset|drinkbox|mystery)_(\d{1,20})$/);
-  if (match) return "gb:page:" + match[1] + ":shop";
+  if (match) return "gb:page:" + match[2] + ":shop";
 
   match = value.match(/^promo_enter_(\d{1,20})$/);
   if (match) return "gm:" + match[1] + ":promo";
