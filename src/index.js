@@ -1454,7 +1454,14 @@ async function handleGroupAIMessage(message, env, rawText) {
 
   try {
     const history = await getChatAIMemory(env.shop_db, message.chat.id, message.from.id);
-    const generated = await runChatAIWithProgress(env, message, senderTag, models, history, promptText);
+    const webSearch = shouldSearchWeb(rawText, promptText)
+      ? await searchInternet(env.AI, promptText)
+      : null;
+    const generated = await runChatAIWithProgress(env, message, senderTag, models, history, promptText, {
+      displayName: [message.from?.first_name, message.from?.last_name].filter(Boolean).join(" "),
+      username: message.from?.username,
+      webResults: webSearch?.items || [],
+    });
     const answer = generated.answer;
     await env.shop_db.prepare(
       "INSERT INTO chat_ai_messages (chat_id, user_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)",
@@ -1479,7 +1486,37 @@ async function handleGroupAIMessage(message, env, rawText) {
   }
 }
 
-async function runChatAIWithProgress(env, message, senderTag, models, history, promptText) {
+function shouldSearchWeb(rawText, promptText) {
+  return /^\\/search(?:@\\w+)?(?:\\s|$)/i.test(String(rawText || "")) ||
+    /(?:найди|поищи|проверь|посмотри|узнай).{0,35}(?:в интернете|в сети|онлайн|в вебе)|(?:поиск в интернете|загугли|свежие новости)/i.test(String(promptText || ""));
+}
+
+async function searchInternet(ai, query) {
+  if (typeof ai?.websearch !== "function") return { items: [], error: "Web Search API недоступен в текущем Worker runtime." };
+  try {
+    const response = await ai.websearch({ gatewayId: "default", query: String(query || "").slice(0, 1024), limit: 5 });
+    if (!response?.ok) return { items: [], error: "Cloudflare Web Search вернул HTTP " + response.status + "." };
+    const payload = await response.json();
+    const candidates = payload?.results || payload?.items || payload?.data || payload?.web?.results || [];
+    const items = (Array.isArray(candidates) ? candidates : []).slice(0, 5).map((item) => ({
+      title: String(item?.title || item?.name || "Источник").slice(0, 180),
+      url: String(item?.url || item?.link || "").slice(0, 1000),
+      description: String(item?.description || item?.snippet || item?.content || "").slice(0, 700),
+    })).filter((item) => /^https?:\\/\\//i.test(item.url));
+    return items.length ? { items } : { items: [], error: "Поиск не вернул подходящих страниц." };
+  } catch (error) {
+    console.warn("GAMEbro web search failed:", error?.message || "Unknown error");
+    return { items: [], error: "Поиск не настроен или AI Gateway недоступен. Проверь AI Gateway и доступ к Web Search." };
+  }
+}
+
+function formatWebSearchResults(items) {
+  return items.map((item, index) =>
+    (index + 1) + ". " + item.title + "\\nURL: " + item.url + "\\n" + item.description
+  ).join("\\n\\n").slice(0, 5000);
+}
+
+async function runChatAIWithProgress(env, message, senderTag, models, history, promptText, context = {}) {
   let progressMessage = null;
   let timer = null;
   let finished = false;
@@ -1517,11 +1554,13 @@ async function runChatAIWithProgress(env, message, senderTag, models, history, p
         const result = await env.AI.run(model.id, {
           messages: [
             { role: "system", content: buildGamebroSystemPrompt(model, {
-              username: message.from?.username,
+              username: context.username,
+              displayName: context.displayName,
               telegramId: message.from?.id,
               creatorTelegramId: env.CREATOR_TELEGRAM_ID,
             }) },
             ...history,
+            ...(context.webResults?.length ? [{ role: "system", content: "Свежие результаты веб-поиска. Используй только сведения из них, когда отвечаешь о текущих фактах; в конце ответа перечисли ссылки на подходящие источники.\\n" + formatWebSearchResults(context.webResults) }] : []),
             { role: "user", content: promptText.slice(0, 3000) },
           ],
           max_tokens: 350,
