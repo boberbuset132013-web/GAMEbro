@@ -20,6 +20,7 @@ import {
   calculateBiteWait,
   getPullDrain,
   isFishingMessage,
+  fishingItemLabel,
 } from "../src/fishing.js";
 
 test("fishing catalog keeps all six lakes and 70 catch entries", () => {
@@ -95,4 +96,10 @@ test("fishing messages include fishing, catch, selling and pending-item commands
     assert.equal(isFishingMessage(command), true, command);
   }
   assert.equal(isFishingMessage("магазин"), false);
+});
+
+test("fishing item IDs display their actual crate and boost names", () => {
+  assert.equal(fishingItemLabel("box_wooden"), "📦 Деревянный ящик");
+  assert.equal(fishingItemLabel("ft_3"), "🪝 Божественный крючок");
+  assert.equal(fishingItemLabel("not_a_fishing_item"), null);
 });
