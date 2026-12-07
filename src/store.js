@@ -219,6 +219,8 @@ async function ensureStoreUser(db, user) {
 }
 
 async function showPage(env, chatId, userId, page, messageId = null, notice = "") {
+  // Old callbacks may still point to the removed "limits" page.
+  if (page === "limits") page = "shop";
   const db = env.shop_db;
   const user = await getStoreUser(db, userId);
   const balance = formatNumber(user.balance);
@@ -325,7 +327,8 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
       [btn("💰 +10 голды (100 000)", buyData(userId, "gold10"))],
       [btn("👑 VIP (120 голды)", buyData(userId, "vip"))],
       [btn("☑️ Синяя галочка (500 голды)", buyData(userId, "blue_check"))],
-      [btn("💰 Лимитки", pageData(userId, "limits")), btn("🏅 Перки", pageData(userId, "perks"))],
+      [btn("💎 Алмаз (3,5)", buyData(userId, "diamond")), btn("🎒 Рюкзак (2,0)", buyData(userId, "backpack"))],
+      [btn("🏅 Перки", pageData(userId, "perks"))],
       [btn("🎒 Инвентарь", pageData(userId, "inventory"))],
       [btn("📦 Архивные наборы и ящики", pageData(userId, "archive"))],
       [btn("📋 Главное меню", "gm:" + userId + ":home")],
@@ -369,7 +372,7 @@ async function buyProduct(db, userId, sku) {
 
   const product = GOLD_PRODUCTS[sku];
   if (!product) return { ok: false, message: "Товар не найден.", page: "shop" };
-  if (product.available === false) return { ok: false, message: "Этот предмет временно отключён.", page: "limits" };
+  if (product.available === false) return { ok: false, message: "Этот предмет временно отключён.", page: "shop" };
 
   const user = await getStoreUser(db, userId);
   if (sku === "vip" && Number(user.vip_permanent || 0) === 1) {
@@ -406,7 +409,7 @@ async function buyProduct(db, userId, sku) {
     try {
       const results = await db.batch(statements);
       if (Number(results[0]?.meta?.changes || 0) === 0 || Number(results[1]?.meta?.changes || 0) === 0) {
-        return { ok: false, message: "Недостаточно голды или слот уже занят.", page: product.perk ? "perks" : "limits" };
+        return { ok: false, message: "Недостаточно голды или слот уже занят.", page: product.perk ? "perks" : "shop" };
       }
     } catch {
       return { ok: false, message: "Покупка не прошла. Баланс не списан.", page: product.perk ? "perks" : "limits" };
