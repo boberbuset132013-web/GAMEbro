@@ -1,3 +1,4 @@
+export const CUBES_COST = 50;
 const CUBES_COOLDOWN_SECONDS = 60;
 const CUBES_WIN_THRESHOLD = 13;
 const CUBES_REWARD_MIN = 200;
@@ -47,6 +48,15 @@ export async function handleCubesMessage(message, env) {
     return true;
   }
 
+  const debit = await db.prepare("UPDATE users SET balance=balance-? WHERE telegram_id=? AND balance>=?")
+    .bind(CUBES_COST,userId,CUBES_COST).run();
+  if (Number(debit.meta?.changes || 0) === 0) {
+    await db.prepare("DELETE FROM cube_cooldowns WHERE telegram_id=? AND last_played_at=?")
+      .bind(userId,now).run();
+    await sendMessage(env.BOT_TOKEN,message.chat.id,"❌ Для игры в кубы нужно " + CUBES_COST + "🌀.");
+    return true;
+  }
+
   const dice = [];
   try {
     for (let index = 0; index < 3; index += 1) {
@@ -54,6 +64,8 @@ export async function handleCubesMessage(message, env) {
       dice.push(result.dice.value);
     }
   } catch (error) {
+    await db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?")
+      .bind(CUBES_COST,userId).run();
     await db.prepare("DELETE FROM cube_cooldowns WHERE telegram_id = ? AND last_played_at = ?")
       .bind(userId, now).run();
     throw error;
@@ -70,9 +82,9 @@ export async function handleCubesMessage(message, env) {
   const diceFaces = dice.map((value) => ["⚀","⚁","⚂","⚃","⚄","⚅"][value - 1]).join(" + ");
   const outcomeText = outcome.won
     ? "🎉 <b>Победа!</b> Начислено: <b>+" + outcome.reward + "🌀</b>"
-    : "В этот раз победы нет. Баланс не изменился.";
+    : "В этот раз победы нет. Ставка −" + CUBES_COST + "🌀.";
   await sendMessage(env.BOT_TOKEN, message.chat.id,
-    "🎲 <b>КУБЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n" +
+    "🎲 <b>КУБЫ GAMEbro</b>\n💸 Стоимость броска: −" + CUBES_COST + "🌀\n━━━━━━━━━━━━━━━━\n" +
     diceFaces + " = <b>" + outcome.total + "</b>\n\n" +
     outcomeText + "\n" +
     "💰 Баланс: <b>" + formatNumber(user?.balance || 0) + "🌀</b>\n" +

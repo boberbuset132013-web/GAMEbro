@@ -5,6 +5,7 @@ import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, pars
 import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState } from "./ai.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 import { handleCubesMessage } from "./cubes.js";
+import { handleRouletteMessage } from "./roulette.js";
 import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats } from "./fishing.js";
 import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessage, expireMinesweeperGames } from "./minesweeper.js";
 
@@ -64,7 +65,7 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
 
 const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
-  "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота", "кубы", "кубики", "cubes", "fish",
+  "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота", "кубы", "кубики", "cubes", "рулетка", "рулет", "roulette", "fish",
   "рыбалка", "рыбачить", "порыбачить", "улов", "мой улов", "продать улов", "продать рыбу", "ящики", "мои ящики",
   "сапёр", "сапер", "mines", "minesweeper",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
@@ -585,6 +586,7 @@ async function handleUpdate(update, env) {
     return;
   }
   if (await handleMinesweeperMessage(message, env)) return;
+  if (await handleRouletteMessage(message, env)) return;
   if (await handleCubesMessage(message, env)) return;
   if (await handleStoreMessage(message, env)) return;
   if (await handleDuelMessage(message, env)) return;
@@ -1312,17 +1314,19 @@ async function handleMainMenu(message,user,env) {
 async function showGamesMenu(message,user,env) {
   const id = String(user.id);
   const keyboard = { reply_markup:{ inline_keyboard:[
-    [{ text:"🎲 Кубы",callback_data:"gm:"+id+":cubes" }],
-    [{ text:"🎣 Рыбалка и ящики",callback_data:"gm:"+id+":fishing" }],
+    [{ text:"🎲 Кубы (50🌀)",callback_data:"gm:"+id+":cubes" }],
+    [{ text:"🎰 Рулетка (50🌀)",callback_data:"gm:"+id+":roulette" }],
+    [{ text:"🎣 Рыбалка",callback_data:"gm:"+id+":fishing" }],
     [{ text:"💣 Сапёр 9×9",callback_data:"gm:"+id+":mines" }],
     [{ text:"⚔️ Дуэли",callback_data:"gm:"+id+":duels" }],
     [{ text:"⬅️ Главное меню",callback_data:"gm:"+id+":home" }],
   ] } };
   await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,
-    "🎮 <b>ИГРЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n\n" +
-    "🎲 <b>Кубы</b> — бесплатный бросок трёх костей; сумма от 13 приносит 200–300🌀.\n\n" +
-    "🎣 <b>Рыбалка</b> — ловля рыбы, улучшения и ящики за улов.\n\n" +
-    "💣 <b>Сапёр</b> — бесплатное поле 9×9. За победу начисляется 1 000 очков.\n\n" +
+    "🎮 <b>ИГРЫ GAMEbro</b>\\n━━━━━━━━━━━━━━━━\\n\\n" +
+    "🎲 <b>Кубы</b> — ставка 50🌀; сумма трёх костей от 13 приносит 200–300🌀.\\n\\n" +
+    "🎰 <b>Рулетка</b> — ставка 50🌀; шанс выигрыша 36%, награда 400–650🌀.\\n\\n" +
+    "🎣 <b>Рыбалка</b> — ловля рыбы и улучшения.\\n\\n" +
+    "💣 <b>Сапёр</b> — бесплатное поле 9×9. За победу начисляется 1 000 очков.\\n\\n" +
     "⚔️ <b>Дуэли</b> — игра с ботом или вызов игрока.",
     keyboard);
 }
@@ -1976,6 +1980,10 @@ async function handleMenuCallback(query,env) {
         fakeMessage.text = "кубы";
         await handleCubesMessage(fakeMessage,env);
         break;
+      case "roulette":
+        fakeMessage.text = "рулетка";
+        await handleRouletteMessage(fakeMessage,env);
+        break;
       case "fishing":
         await ensureStoreSchema(env.shop_db);
         fakeMessage.text = "рыбалка";
@@ -2052,7 +2060,7 @@ async function answerMenuCallback(token,callbackId,text="",alert=false) {
 async function handleHelp(message,env) {
   const text="🎮 <b>GAMEbro · КОМАНДЫ</b>\n━━━━━━━━━━━━━━━━\n\n"+
     "💼 <code>работать</code> — 100–300 базовых очков, бонусы отдельно\n"+
-    "🎲 <code>кубы</code> — бесплатная игра в кости без ставки\n"+
+    "🎲 <code>кубы</code> — ставка 50🌀, выигрыш 200–300🌀\n🎰 <code>рулетка</code> — ставка 50🌀, шанс выигрыша 36%\n"+
     "🎣 <code>рыбалка</code> — ловить рыбу и улучшать снасти\n"+
     "💣 <code>сапёр</code> — бесплатная игра 9×9, победа даёт 1 000 очков\n"+
     "🛒 <code>магазин</code> — открыть магазин\n"+

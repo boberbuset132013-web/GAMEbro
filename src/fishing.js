@@ -228,6 +228,22 @@ export function getPullDrain(pull, nowMs = Date.now()) {
   };
 }
 
+export function getBiteWindowStatus(cast,now) {
+  if(!cast||cast.phase!=="waiting") return "inactive";
+  if(Number(now)<Number(cast.biteAt||0)) return "waiting";
+  if(Number(now)>Number(cast.biteUntil||0)) return "expired";
+  return "ready";
+}
+
+export function resolvePullTargetClick(pull,position,nextCorrectPos) {
+  const hitTarget=Number(position)===Number(pull.correctPos);
+  return {
+    hitTarget,
+    force:(Number(pull.force)||0)+(hitTarget?(Number(pull.power)||0):0),
+    correctPos:hitTarget?Number(nextCorrectPos):Number(pull.correctPos),
+  };
+}
+
 export async function ensureFishingSchema(db) {
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS fishing_players ("+
@@ -668,8 +684,8 @@ async function startCast(env,chatId,userId,messageId) {
       if(!await savePlayer(env.shop_db,userId,player)) return await sendText(env,chatId,"Состояние рыбалки обновилось. Открой меню ещё раз.",null,messageId);
       return await sendText(env,chatId,"💨 <b>Заброс завершён.</b>\n\nОкно подсечки или время выбора направления истекло. Кулдаун — 15 секунд.",[[backButton(userId)]],messageId);
     }
-    const action=cast.phase==="choose_spot"?"Выбери место заброса.":"Нажми «Подсечь», когда клюнет. На подсечку даётся 3 секунды.";
-    return await sendText(env,chatId,"У тебя уже есть активная удочка. "+action,cast.phase==="choose_spot"?spotKeyboard(userId,cast.id):[[fishButton("❗ Подсечь",userId,"hook",cast.id)],[backButton(userId)]],messageId);
+    const action=cast.phase==="choose_spot"?"Выбери место заброса.":"Пока ждём клёва. Проверяй поклёвку кнопкой ниже.";
+    return await sendText(env,chatId,"У тебя уже есть активная удочка. "+action,cast.phase==="choose_spot"?spotKeyboard(userId,cast.id):[[fishButton("🔎 Проверить клёв",userId,"checkbite",cast.id)]],messageId);
   }
   if(now<state.cooldownUntil) return await sendText(env,chatId,"⏳ Подожди "+formatWait(state.cooldownUntil-now)+".",null,messageId);
   applyBaitAutorefill(state,now);
@@ -695,7 +711,7 @@ function spotKeyboard(owner,castId) {
     fishButton("⬅️ Влево",owner,"spot",castId,"left"),
     fishButton("🎯 Центр",owner,"spot",castId,"center"),
     fishButton("➡️ Вправо",owner,"spot",castId,"right"),
-  ],[backButton(owner)]];
+  ]];
 }
 async function chooseSpot(env,query,userId,castId,spot) {
   const chatId=query.message.chat.id,messageId=query.message.message_id;
@@ -732,8 +748,8 @@ async function chooseSpot(env,query,userId,castId,spot) {
   if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Заброс обновился. Попробуй ещё раз.",true);
   await answerCallback(env,query,"Заброс отправлен!");
   return await sendText(env,chatId,
-    "🎣 Удочка заброшена "+(spot==="left"?"влево ⬅️":spot==="right"?"вправо ➡️":"по центру 🎯")+"!\n📏 Дистанция: <b>"+distance+"</b>\n\nКогда клюнет, нажми <b>«Подсечь»</b>. На подсечку даётся <b>3 секунды</b>.\n\nПосле успешной подсечки начнётся мини-игра на тягу.",
-    [[fishButton("❗ Подсечь",userId,"hook",cast.id)],[backButton(userId)]],messageId);
+    "🎣 Удочка заброшена "+(spot==="left"?"влево ⬅️":spot==="right"?"вправо ➡️":"по центру 🎯")+"!\n📏 Дистанция: <b>"+distance+"</b>\n\n⏳ Ожидай поклёвку. Нажми «Проверить клёв» — когда рыба клюнет, появится кнопка «Подсечь». На подсечку даётся <b>3 секунды</b>.\n\nПосле успешной подсечки начнётся мини-игра: нажимай 🎯, чтобы набирать силу тяги.",
+    [[fishButton("🔎 Проверить клёв",userId,"checkbite",cast.id)]],messageId);
 }
 function buildPull(state,kind,details,now) {
   const range=kind==="box"?BOXES[details.boxKey].target:TARGET_FORCE[details.rarity];
@@ -746,6 +762,25 @@ function buildPull(state,kind,details,now) {
     boxKey:details.boxKey||null,fish:details.fish||null,fishLoc:details.loc||state.loc,
   };
 }
+async function checkBite(env,query,userId,castId) {
+  const chatId=query.message.chat.id,messageId=query.message.message_id;
+  const player=await ensurePlayer(env.shop_db,userId),state=player.state,now=Math.floor(Date.now()/1000);
+  const cast=state.cast;
+  if(!cast||cast.id!==castId||cast.phase!=="waiting") return await answerCallback(env,query,"Активного заброса нет.",true);
+  const status=getBiteWindowStatus(cast,now);
+  if(status==="waiting") return await answerCallback(env,query,"Пока не клюёт. Подожди немного.",true);
+  if(status==="expired") {
+    state.cast=null;state.cooldownUntil=now+CAST_COOLDOWN_SECONDS;
+    if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Попытка обновилась. Повтори.",true);
+    await answerCallback(env,query,"Поклёвка уже прошла.",true);
+    return await sendText(env,chatId,"💨 <b>Не успел подсечь.</b> Кулдаун — 15 секунд.",null,messageId);
+  }
+  await answerCallback(env,query,"Клюёт! Подсекай!");
+  return await sendText(env,chatId,"❗ <b>ПОКЛЁВКА!</b> У тебя 3 секунды на подсечку.",[
+    [fishButton("❗ ПОДСЕЧЬ",userId,"hook",cast.id)],
+  ],messageId);
+}
+
 async function hookFish(env,query,userId,castId,awardAchievement) {
   const chatId=query.message.chat.id,messageId=query.message.message_id;
   const player=await ensurePlayer(env.shop_db,userId),state=player.state,now=Math.floor(Date.now()/1000);
@@ -754,7 +789,7 @@ async function hookFish(env,query,userId,castId,awardAchievement) {
     await answerCallback(env,query,"Поклёвка не найдена или уже завершена.",true);
     return await sendText(env,chatId,"Поклёвка не найдена или уже завершена.",null,messageId);
   }
-  if(now<cast.biteAt) return await answerCallback(env,query,"Пока нет поклёвки. Подожди и нажми «Подсечь», когда клюнет.",true);
+  if(getBiteWindowStatus(cast,now)==="waiting") return await answerCallback(env,query,"Пока нет поклёвки. Нажми «Проверить клёв» позже.",true);
   if(now>cast.biteUntil) {
     state.cast=null;state.cooldownUntil=now+CAST_COOLDOWN_SECONDS;
     if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Попытка обновилась. Открой рыбалку заново.",true);
@@ -777,7 +812,7 @@ async function hookFish(env,query,userId,castId,awardAchievement) {
   return await showPull(env,chatId,userId,state.pull,messageId,"🐟 Что-то клюнуло!");
 }
 function pullKeyboard(owner,pull) {
-  return [[0,1,2].map((position)=>fishButton(position===pull.correctPos?"🎯":"·",owner,"pull",pull.id,position))];
+  return [[0,1,2].map((position)=>fishButton(position===pull.correctPos?"🎯 ПОПАСТЬ":"·",owner,"pull",pull.id,position))];
 }
 function pullText(pull,notice="") {
   const barLength=12,filled=Math.min(barLength,Math.floor(barLength*pull.force/Math.max(1,pull.target)));
@@ -803,12 +838,11 @@ async function pullClick(env,query,userId,pullId,position,awardAchievement) {
     await answerCallback(env,query,"Сила тяги закончилась.",true);
     return await sendText(env,chatId,"💨 <b>Уплыло!</b>\n\nСила тяги иссякла. Кулдаун — 15 секунд.",null,messageId);
   }
-  const hitTarget=position===pull.correctPos;
-  if(hitTarget) {
-    pull.force+=pull.power;
-    const choices=[0,1,2].filter((item)=>item!==pull.correctPos);
-    pull.correctPos=choices[randomInt(0,1)];
-  }
+  const choices=[0,1,2].filter((item)=>item!==pull.correctPos);
+  const click=resolvePullTargetClick(pull,position,choices[randomInt(0,1)]);
+  const hitTarget=click.hitTarget;
+  pull.force=click.force;
+  pull.correctPos=click.correctPos;
   if(pull.force>=pull.target) {
     state.pull=null;state.cooldownUntil=now+CAST_COOLDOWN_SECONDS;
     let resultText="";
@@ -981,13 +1015,14 @@ export async function handleFishingCallback(query,env,awardAchievement) {
     return true;
   }
   const chatId=message.chat.id,messageId=message.message_id;
-  if(!["spot","hook","pull"].includes(action)) await answerCallback(env,query);
+  if(!["spot","hook","pull","checkbite"].includes(action)) await answerCallback(env,query);
   await ensureFishingSchema(env.shop_db);
   switch(action) {
     case "menu": await fishingMenu(env,chatId,userId,messageId);break;
     case "cast": await startCast(env,chatId,userId,messageId);break;
     case "spot": await chooseSpot(env,query,userId,parts[3],parts[4]);break;
-    case "hook": await hookFish(env,query,userId,parts[3],awardAchievement);break;
+    case "checkbite": await checkBite(env,query,userId,parts[3]);break;
+        case "hook": await hookFish(env,query,userId,parts[3],awardAchievement);break;
     case "pull": await pullClick(env,query,userId,parts[3],Number(parts[4]),awardAchievement);break;
     case "pond": await showPond(env,chatId,userId,messageId);break;
     case "sell": await sellPond(env,chatId,userId,messageId);break;

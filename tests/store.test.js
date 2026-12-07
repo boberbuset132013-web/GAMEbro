@@ -7,6 +7,7 @@ test("the shop exposes fixed-price products only", () => {
 });
 
 test("shop boxes page lists legacy gifts and purchasable boxes", () => {
+  assert.match(buildShopBoxesText(), /БОКСЫ И ПОДАРКИ/);
   const text = buildShopBoxesText();
   for (const expected of [
     "Маленький подарок — 590🌀 (гарантированно +700🌀)",
