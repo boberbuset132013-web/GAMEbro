@@ -259,7 +259,7 @@ export async function handleStoreCallback(query, env) {
   const ownerId = parts[2];
   if (!ownerId || ownerId !== userId) {
     query._gamebroCallbackAnswered = true;
-    await answerCallback(env.BOT_TOKEN, query.id, "Это меню другого игрока.", true);
+    await answerCallback(env.BOT_TOKEN, query.id, "Это не твое", true);
     return true;
   }
   const chat = query.message?.chat;

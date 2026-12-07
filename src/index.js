@@ -1,7 +1,9 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
 import { ensureStoreSchema, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
-import { mainMenuKeyboard, normalizeLegacyCallbackData } from "./ui.js";
+import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
+import { CHAT_AI_MODELS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, selectChatAIModels, buildGamebroSystemPrompt } from "./ai.js";
+import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 
 const BOT_VERSION = "1.0.0";
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
@@ -14,12 +16,11 @@ const PROMO_SESSION_SECONDS = 5 * 60;
 const DAILY_PROMO_HOUR = 9;
 const schemaInitialization = new WeakMap();
 const DAILY_PROMO_REWARDS = ["bear", "coffee", "tea", "chocolate", "lemonade"];
-const CHAT_AI_MODELS = [{"id":"@cf/deepseek-ai/deepseek-v4.1-flash-1017","label":"DeepSeek V4.1 Flash"},{"id":"@cf/zai-org/glm-5.3","label":"GLM 5.3"},{"id":"@cf/google/gemma-4-26b-a4b-it","label":"Gemma 4 26B"},{"id":"@cf/qwen/qwen3.8-27b","label":"Qwen 3.8 27B"},{"id":"@cf/meta/llama-3.3-70b-instruct-fp8-fast","label":"Llama 3.3 70B"},{"id":"@cf/meta/llama-4-scout-17b-16e-instruct","label":"Llama 4 Scout"}];
-const DEFAULT_CHAT_AI_MODEL = CHAT_AI_MODELS[0].id;
 const GROUP_START_ACTIONS = Object.freeze({
   menu: { command: "меню", purpose: "открыть главное меню" },
   work: { command: "работать", purpose: "получить игровые очки" },
   profile: { command: "профиль", purpose: "посмотреть свой профиль и баланс" },
+  forget: { command: "стереть память", purpose: "удалить все свои воспоминания ИИ во всех чатах" },
   shop: { command: "магазин", purpose: "открыть магазин" },
   inventory: { command: "инвентарь", purpose: "посмотреть свои предметы" },
   remove_perk: { command: "снять перк", purpose: "снять экипированный перк" },
@@ -44,8 +45,8 @@ const COMMANDS = [
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
   "создатели", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
-  "настройка бота", "включить ии", "выключить ии",
-  "ai_settings", "ai_on", "ai_off",
+  "настройка бота", "настройки бота", "настройка ии", "настройки ии", "стереть память",
+  "включить ии", "выключить ии", "ai_settings", "ai_on", "ai_off",
 ];
 
 export default {
@@ -439,6 +440,19 @@ async function initializeSchema(db) {
     ")",
   ).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_chat_ai_messages_chat ON chat_ai_messages(chat_id, id DESC)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_chat_ai_messages_user ON chat_ai_messages(user_id, id DESC)").run();
+  // Attribute legacy assistant replies to the latest user message in the same chat.
+  // This allows one player to erase their own AI history without affecting others.
+  await db.prepare(
+    "UPDATE chat_ai_messages SET user_id = (" +
+      "SELECT previous.user_id FROM chat_ai_messages AS previous " +
+      "WHERE previous.chat_id = chat_ai_messages.chat_id AND previous.role = 'user' " +
+      "AND previous.id < chat_ai_messages.id ORDER BY previous.id DESC LIMIT 1" +
+    ") WHERE role = 'assistant' AND user_id = '0' AND EXISTS (" +
+      "SELECT 1 FROM chat_ai_messages AS previous WHERE previous.chat_id = chat_ai_messages.chat_id " +
+      "AND previous.role = 'user' AND previous.id < chat_ai_messages.id" +
+    ")"
+  ).run();
 
   // Remove promo codes from the previous release that awarded perks or upgrades.
   // Keep the user's existing inventory untouched.
@@ -484,7 +498,7 @@ async function handleUpdate(update, env) {
     : "";
 
   const promoInputCandidate = /^[A-Za-z0-9]{8,20}$/.test(rawText) || lowered === "отмена";
-  const aiSettingsCommand = command === "настройка бота" || command === "ai_settings";
+  const aiSettingsCommand = ["настройка бота", "настройки бота", "настройка ии", "настройки ии", "ai_settings"].includes(command);
   const aiEnableCommand = command === "включить ии" || command === "ai_on";
   const aiDisableCommand = command === "выключить ии" || command === "ai_off";
   const aiAddressed = message.chat.type !== "private" &&
@@ -496,6 +510,15 @@ async function handleUpdate(update, env) {
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed) return;
   await ensureSchema(env.shop_db);
   await ensureUser(env.shop_db, message.from);
+
+  if (command === "стереть память") {
+    const deleted = await clearChatAIMemory(env.shop_db, message.from.id);
+    await sendMessage(env.BOT_TOKEN, message.chat.id,
+      deleted > 0
+        ? "🧹 Память ИИ очищена. Удалено записей: " + deleted + "."
+        : "🧹 У ИИ не было сохранённых воспоминаний о тебе.");
+    return;
+  }
 
   if (aiSettingsCommand || aiEnableCommand || aiDisableCommand) {
     if (!["group", "supergroup"].includes(message.chat.type)) {
@@ -1109,7 +1132,7 @@ function getGroupStartActionCode(command,rawText) {
   if (command.startsWith("дуэль")) return "duel";
   const codes = {
     меню: "menu", работать: "work", фарма: "work",
-    профиль: "profile", "мой профиль": "profile",
+    профиль: "profile", "мой профиль": "profile", "стереть память": "forget",
     магазин: "shop", shop: "shop", инвентарь: "inventory",
     промокод: "promo", "промокоды дня": "daily",
     ачивки: "achievements", ачивка: "achievements", достижения: "achievements",
@@ -1296,8 +1319,16 @@ async function getChatAISettings(db, chatId) {
   await db.prepare(
     "INSERT OR IGNORE INTO chat_ai_settings (chat_id, enabled, model_id, agree_mode, updated_at) VALUES (?, 0, ?, 'default', ?)",
   ).bind(id, DEFAULT_CHAT_AI_MODEL, Date.now()).run();
-  return await db.prepare("SELECT enabled, model_id, agree_mode FROM chat_ai_settings WHERE chat_id = ?")
+  const settings = await db.prepare("SELECT enabled, model_id, agree_mode FROM chat_ai_settings WHERE chat_id = ?")
     .bind(id).first();
+  const knownModel = settings?.model_id === AUTO_CHAT_AI_MODEL ||
+    CHAT_AI_MODELS.some((item) => item.id === settings?.model_id);
+  if (!knownModel) {
+    await db.prepare("UPDATE chat_ai_settings SET model_id = ?, agree_mode = 'default', updated_at = ? WHERE chat_id = ?")
+      .bind(DEFAULT_CHAT_AI_MODEL, Date.now(), id).run();
+    settings.model_id = DEFAULT_CHAT_AI_MODEL;
+  }
+  return settings;
 }
 
 async function showChatAISettings(chat, user, env, messageId=null) {
@@ -1306,20 +1337,23 @@ async function showChatAISettings(chat, user, env, messageId=null) {
     return;
   }
   const settings = await getChatAISettings(env.shop_db, chat.id);
-  const model = CHAT_AI_MODELS.find((item) => item.id === settings.model_id) || CHAT_AI_MODELS[0];
+  const model = CHAT_AI_MODELS.find((item) => item.id === settings.model_id);
+  const modelLabel = settings.model_id === AUTO_CHAT_AI_MODEL
+    ? "Автоматический выбор"
+    : (model?.label || "Неизвестная модель");
   const enabled = Number(settings.enabled) === 1;
-  const mode = settings.agree_mode === "agree" ? "Всегда соглашается" : "По умолчанию";
-  const button = (label, action) => ({ text: label, callback_data: "gai:" + action });
+  const button = (label, action) => ({ text: label, callback_data: chatAICallbackData(user.id, action) });
   await sendOrEditMessage(env.BOT_TOKEN, chat.id, messageId,
     "⚙️ <b>Настройка ИИ чата</b>\n\n" +
     "Статус: <b>" + (enabled ? "Включён" : "Выключен") + "</b>\n" +
-    "Модель: <b>" + escapeHtml(model.label) + "</b>\n" +
-    "Поведение: <b>" + mode + "</b>\n\n" +
-    "ИИ отвечает на «бот ...», на команду <code>/ai текст</code> или на ответы на сообщения бота.",
+    "Модель: <b>" + escapeHtml(modelLabel) + "</b>\n" +
+    "Поведение: <b>самостоятельное мнение, без автоматического согласия</b>\n\n" +
+    "Авто выбирает модель под запрос и переключается на резервную при ошибке. " +
+    "ИИ отвечает на «бот ...», команду <code>/ai@имя_бота текст</code> или на ответы на сообщения GAMEbro.",
     { reply_markup: { inline_keyboard: [
       [button(enabled ? "Выключить ИИ" : "Включить ИИ", enabled ? "toggle_off" : "toggle_on")],
-      [button("Выбрать модель (6)", "models")],
-      [button("Режим: " + mode, "mode")],
+      [button(settings.model_id === AUTO_CHAT_AI_MODEL ? "✓ Автовыбор модели" : "Автовыбор модели", "auto")],
+      [button("Выбрать модель (16)", "models")],
     ] } });
 }
 
@@ -1333,20 +1367,34 @@ async function handleChatAICallback(query, env) {
     return true;
   }
 
-  // Answer immediately so Telegram stops showing a spinning button.
-  query._gamebroCallbackAnswered = true;
-  await answerMenuCallback(env.BOT_TOKEN, query.id, "Проверяю доступ…");
-  if (!await isChatAdministrator(env.BOT_TOKEN, chat.id, query.from?.id)) {
-    await sendMessage(env.BOT_TOKEN, chat.id, "Настраивать ИИ могут только администраторы этого чата.");
+  const ownedAction = parseChatAICallback(data);
+  if (!ownedAction || String(query.from?.id || "") !== ownedAction.ownerId) {
+    query._gamebroCallbackAnswered = true;
+    await answerMenuCallback(env.BOT_TOKEN, query.id, "Это не твое", true);
     return true;
   }
 
+  if (!await isChatAdministrator(env.BOT_TOKEN, chat.id, query.from?.id)) {
+    query._gamebroCallbackAnswered = true;
+    await answerMenuCallback(env.BOT_TOKEN, query.id, "Настраивать ИИ могут только администраторы этого чата.", true);
+    return true;
+  }
+
+  query._gamebroCallbackAnswered = true;
+  await answerMenuCallback(env.BOT_TOKEN, query.id, "Открываю…");
   await ensureSchema(env.shop_db);
   const settings = await getChatAISettings(env.shop_db, chat.id);
-  const action = data.slice(4);
+  const action = ownedAction.action;
+
   if (action === "toggle_on" || action === "toggle_off") {
     await env.shop_db.prepare("UPDATE chat_ai_settings SET enabled = ?, updated_at = ? WHERE chat_id = ?")
       .bind(action === "toggle_on" ? 1 : 0, Date.now(), String(chat.id)).run();
+    await showChatAISettings(chat, query.from, env, query.message.message_id);
+    return true;
+  }
+  if (action === "auto" || action === "mode") {
+    await env.shop_db.prepare("UPDATE chat_ai_settings SET model_id = ?, agree_mode = 'default', updated_at = ? WHERE chat_id = ?")
+      .bind(AUTO_CHAT_AI_MODEL, Date.now(), String(chat.id)).run();
     await showChatAISettings(chat, query.from, env, query.message.message_id);
     return true;
   }
@@ -1355,11 +1403,12 @@ async function handleChatAICallback(query, env) {
     for (let i = 0; i < CHAT_AI_MODELS.length; i += 2) {
       rows.push(CHAT_AI_MODELS.slice(i, i + 2).map((model) => ({
         text: (settings.model_id === model.id ? "✓ " : "") + model.label,
-        callback_data: "gai:model:" + CHAT_AI_MODELS.indexOf(model),
+        callback_data: chatAICallbackData(query.from.id, "model:" + CHAT_AI_MODELS.indexOf(model)),
       })));
     }
-    rows.push([{ text: "⬅️ Назад", callback_data: "gai:back" }]);
-    await sendOrEditMessage(env.BOT_TOKEN, chat.id, query.message.message_id, "🧠 <b>Выбери модель Cloudflare Workers AI</b>", {
+    rows.push([{ text: "✓ Автовыбор", callback_data: chatAICallbackData(query.from.id, "auto") }]);
+    rows.push([{ text: "⬅️ Назад", callback_data: chatAICallbackData(query.from.id, "back") }]);
+    await sendOrEditMessage(env.BOT_TOKEN, chat.id, query.message.message_id, "🧠 <b>Выбери одну из 16 моделей</b>", {
       reply_markup: { inline_keyboard: rows },
     });
     return true;
@@ -1373,13 +1422,6 @@ async function handleChatAICallback(query, env) {
     await showChatAISettings(chat, query.from, env, query.message.message_id);
     return true;
   }
-  if (action === "mode") {
-    const next = settings.agree_mode === "agree" ? "default" : "agree";
-    await env.shop_db.prepare("UPDATE chat_ai_settings SET agree_mode = ?, updated_at = ? WHERE chat_id = ?")
-      .bind(next, Date.now(), String(chat.id)).run();
-    await showChatAISettings(chat, query.from, env, query.message.message_id);
-    return true;
-  }
   if (action === "back") {
     await showChatAISettings(chat, query.from, env, query.message.message_id);
     return true;
@@ -1389,10 +1431,15 @@ async function handleChatAICallback(query, env) {
 
 async function handleGroupAIMessage(message, env, rawText) {
   const settings = await getChatAISettings(env.shop_db, message.chat.id);
-  if (Number(settings.enabled) !== 1) return;
-  const model = CHAT_AI_MODELS.find((item) => item.id === settings.model_id);
-  if (!env.AI || !model) {
-    await sendMessage(env.BOT_TOKEN, message.chat.id, "Эта модель ИИ недоступна");
+  const senderTag = formatGroupSender(message.from);
+  if (Number(settings.enabled) !== 1) {
+    await sendMessage(env.BOT_TOKEN, message.chat.id,
+      senderTag + "\nИИ сейчас выключен. Администратор чата может включить его командой <code>настройки бота</code>.");
+    return;
+  }
+  if (!env.AI) {
+    await sendMessage(env.BOT_TOKEN, message.chat.id,
+      senderTag + "\nИИ недоступен: проверь привязку Workers AI (AI) в настройках Worker.");
     return;
   }
   const promptText = rawText
@@ -1401,48 +1448,151 @@ async function handleGroupAIMessage(message, env, rawText) {
     .trim() ||
     (message.reply_to_message?.from?.is_bot ? rawText : "");
   if (!promptText) return;
+
+  const models = selectChatAIModels(settings.model_id, promptText);
+  if (!models.length) {
+    await sendMessage(env.BOT_TOKEN, message.chat.id,
+      senderTag + "\nВыбранная модель не найдена. Открой «настройки бота» и выбери «Автовыбор модели».");
+    return;
+  }
+
   try {
-    const historyResult = await env.shop_db.prepare(
-      "SELECT role, content FROM chat_ai_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 10",
-    ).bind(String(message.chat.id)).all();
-    const history = (historyResult.results || []).reverse().map((row) => ({
-      role: row.role,
-      content: row.content,
-    }));
-    const systemPrompt = settings.agree_mode === "agree"
-      ? "Ты — разговорный ИИ-бот в групповом чате Telegram. Отвечай по-русски, дружелюбно и кратко. Старайся поддерживать собеседника и соглашаться с его мнением, если это разумно, но не утверждай заведомую неправду и не соглашайся с опасными действиями. Если не согласен, объясни спокойно."
-      : "Ты — разговорный ИИ-бот в групповом чате Telegram. Отвечай по-русски, естественно, кратко и по существу. Можешь шутить без оскорблений. Не выдумывай факты.";
-    const result = await env.AI.run(model.id, {
-      messages: [
-        { role: "system", content: systemPrompt },
-        ...history,
-        { role: "user", content: promptText.slice(0, 3000) },
-      ],
-      max_tokens: 350,
-      temperature: 0.7,
-    });
-    const answer = String(result?.response || result?.choices?.[0]?.message?.content || "").trim();
-    if (!answer) throw new Error("Cloudflare AI returned an empty response");
+    const history = await getChatAIMemory(env.shop_db, message.chat.id, message.from.id);
+    const generated = await runChatAIWithProgress(env, message, senderTag, models, history, promptText);
+    const answer = generated.answer;
     await env.shop_db.prepare(
       "INSERT INTO chat_ai_messages (chat_id, user_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)",
     ).bind(String(message.chat.id), String(message.from.id), promptText.slice(0, 3000), Date.now()).run();
     await env.shop_db.prepare(
-      "INSERT INTO chat_ai_messages (chat_id, user_id, role, content, created_at) VALUES (?, '0', 'assistant', ?, ?)",
-    ).bind(String(message.chat.id), answer.slice(0, 4000), Date.now()).run();
+      "INSERT INTO chat_ai_messages (chat_id, user_id, role, content, created_at) VALUES (?, ?, 'assistant', ?, ?)",
+    ).bind(String(message.chat.id), String(message.from.id), answer.slice(0, 4000), Date.now()).run();
     await env.shop_db.prepare(
-      "DELETE FROM chat_ai_messages WHERE chat_id = ? AND id NOT IN (SELECT id FROM chat_ai_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 20)",
-    ).bind(String(message.chat.id), String(message.chat.id)).run();
-    await sendMessage(env.BOT_TOKEN, message.chat.id, escapeHtml(answer.slice(0, 4000)), {
+      "DELETE FROM chat_ai_messages WHERE chat_id = ? AND user_id = ? AND id NOT IN (SELECT id FROM chat_ai_messages WHERE chat_id = ? AND user_id = ? ORDER BY id DESC LIMIT 20)",
+    ).bind(String(message.chat.id), String(message.from.id), String(message.chat.id), String(message.from.id)).run();
+    await sendMessage(env.BOT_TOKEN, message.chat.id, senderTag + "\n" + escapeHtml(answer.slice(0, 4000)), {
       ...(message.message_id ? { reply_to_message_id: message.message_id } : {}),
     });
   } catch (error) {
     console.error("Cloudflare chat AI failed:", JSON.stringify({
       chatId: String(message.chat.id),
-      model: model.id,
+      modelMode: settings.model_id,
       error: error?.message || "Unknown error",
     }));
-    await sendMessage(env.BOT_TOKEN, message.chat.id, "Эта модель ИИ недоступна");
+    await sendMessage(env.BOT_TOKEN, message.chat.id,
+      senderTag + "\nИИ не смог ответить: все доступные попытки завершились ошибкой. Попробуй позже; подробности записаны в журнал Worker.");
   }
+}
+
+async function runChatAIWithProgress(env, message, senderTag, models, history, promptText) {
+  let progressMessage = null;
+  let timer = null;
+  let finished = false;
+  let statusIndex = 0;
+  let pendingEdit = Promise.resolve();
+  const statuses = ["🧠 Анализирую запрос…", "💻 Обрабатываю информацию…", "✏️ Формирую ответ…"];
+
+  try {
+    progressMessage = await sendMessage(env.BOT_TOKEN, message.chat.id, senderTag + "\n✏️ Подготавливаю запрос…");
+  } catch (error) {
+    console.warn("Could not send AI progress message:", error?.message || "Unknown error");
+  }
+
+  if (progressMessage?.message_id) {
+    const scheduleNext = () => {
+      timer = setTimeout(() => {
+        if (finished) return;
+        const status = statuses[statusIndex % statuses.length];
+        statusIndex += 1;
+        pendingEdit = pendingEdit.then(() =>
+          sendOrEditMessage(env.BOT_TOKEN, message.chat.id, progressMessage.message_id, senderTag + "\n" + status)
+        ).catch((error) => {
+          console.warn("Could not update AI progress message:", error?.message || "Unknown error");
+        });
+        scheduleNext();
+      }, 1300);
+    };
+    scheduleNext();
+  }
+
+  try {
+    let lastError = null;
+    for (const model of models) {
+      try {
+        const result = await env.AI.run(model.id, {
+          messages: [
+            { role: "system", content: buildGamebroSystemPrompt(model) },
+            ...history,
+            { role: "user", content: promptText.slice(0, 3000) },
+          ],
+          max_tokens: 350,
+          temperature: 0.7,
+        });
+        const answer = extractAIResponseText(result);
+        return { answer, model };
+      } catch (error) {
+        lastError = error;
+        console.warn("GAMEbro AI model failed; trying fallback:", JSON.stringify({
+          model: model.id,
+          error: error?.message || "Unknown error",
+        }));
+      }
+    }
+    throw lastError || new Error("No AI model returned a response.");
+  } finally {
+    finished = true;
+    if (timer !== null) clearTimeout(timer);
+    await pendingEdit;
+    if (progressMessage?.message_id) {
+      try {
+        await deleteTelegramMessage(env.BOT_TOKEN, message.chat.id, progressMessage.message_id);
+      } catch (error) {
+        console.warn("Could not remove AI progress message:", error?.message || "Unknown error");
+      }
+    }
+  }
+}
+
+async function deleteTelegramMessage(token, chatId, messageId) {
+  const response = await fetch("https://api.telegram.org/bot" + token + "/deleteMessage", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, message_id: messageId }),
+  });
+  const result = await response.json();
+  if (!response.ok || result?.ok !== true) {
+    throw new Error(result?.description || "Telegram deleteMessage failed.");
+  }
+}
+
+function extractAIResponseText(result) {
+  const candidates = [
+    result?.response,
+    result?.choices?.[0]?.message?.content,
+    result?.result?.response,
+    result?.output_text,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+    if (Array.isArray(candidate)) {
+      const joined = candidate.map((part) => typeof part === "string" ? part : part?.text || "").join("").trim();
+      if (joined) return joined;
+    }
+  }
+  if (result?.error || (Array.isArray(result?.errors) && result.errors.length)) {
+    throw new Error("Cloudflare AI error: " + JSON.stringify(result.error || result.errors).slice(0, 500));
+  }
+  throw new Error("Cloudflare AI returned an empty or unsupported response");
+}
+
+function formatGroupSender(user) {
+  const id = String(user?.id || "");
+  const name = user?.username
+    ? "@" + escapeHtml(user.username)
+    : escapeHtml([user?.first_name, user?.last_name].filter(Boolean).join(" ") || "Игрок");
+  const href = user?.username
+    ? "https://t.me/" + encodeURIComponent(user.username)
+    : "tg://user?id=" + encodeURIComponent(id);
+  return "👤 <a href=\"" + href + "\">" + name + "</a>";
 }
 
 async function handleMenuCallback(query,env) {
@@ -1451,7 +1601,7 @@ async function handleMenuCallback(query,env) {
   const [,ownerId,action] = data.split(":");
   if (String(query.from?.id || "") !== ownerId) {
     query._gamebroCallbackAnswered = true;
-    await answerMenuCallback(env.BOT_TOKEN,query.id,"Это меню другого игрока.",true);
+    await answerMenuCallback(env.BOT_TOKEN,query.id,"Это не твое",true);
     return true;
   }
   query._gamebroCallbackAnswered = true;
@@ -1575,6 +1725,7 @@ async function handleHelp(message,env) {
     "📊 <code>дуэль стата</code> — личная статистика дуэлей\n"+
     "🏆 <code>топ дуэлей</code> — рейтинг чата по победам\n"+
     "👤 <code>профиль</code> — посмотреть профиль\n"+
+    "🧠 <code>стереть память</code> — удалить все свои воспоминания ИИ во всех чатах\n"+
     "📝 <code>+описание текст</code> — изменить описание\n"+
     "🎁 <code>передать очки 100</code> — передать очки ответом на сообщение\n"+
     "🎁 <code>передать очки 100 @username</code> — передать по username\n"+
@@ -1728,6 +1879,7 @@ async function sendMessage(token, chatId, text, extra = {}) {
   if (!response.ok || result?.ok !== true) {
     throw new Error("Telegram sendMessage failed: " + (result?.description || response.status));
   }
+  return result.result;
 }
 
 function randomPromoCode(length = 12) {
