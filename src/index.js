@@ -801,7 +801,7 @@ async function handleProfile(message, user, env) {
     "Достижения: <b>" + formatNumber(achievementStats?.total || 0) + "/" + ACHIEVEMENTS.length + "</b>\n\n" +
     "📝 <b>ОПИСАНИЕ</b>\n<i>" + description + "</i>";
 
-  await sendOrEditMessage(env.BOT_TOKEN, message.chat.id, message.editMessageId, profile);
+  await sendOrEditMessage(env.BOT_TOKEN, message.chat.id, message.editMessageId, profile, { reply_markup: { inline_keyboard: [] } });
 }
 
 async function handleDescription(message, user, env, rawDescription) {
