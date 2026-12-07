@@ -336,7 +336,7 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
       "🏅 Медальон — 1,5 голды\n+18% к награде за работу\n\n" +
       "🍭 Леденец — 2,5 голды\n−8 минут к перезарядке работы\n\n" +
       "🧢 Шапка — 3,8 голды\nРабота в 2 раза быстрее и +300 к награде\n\n" +
-      "👨‍🍳 Повар — 3,2 голды\nБонус за использование еды (ожидает восстановления каталога предметов).\n\n" +
+      "👨‍🍳 Повар — 3,2 голды\nСъедобный предмет даёт +50🌀 и +15% к выплатам за работу на 10 минут.\n\n" +
       "Можно экипировать только один перк.";
     keyboard = [
       [btn("🏅 Медальон", buyData(userId, "medallion")), btn("🍭 Леденец", buyData(userId, "lollipop"))],
@@ -409,7 +409,7 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
       [btn("🍽️ Комплект еды (3 500🌀)", buyData(userId, "dimentor_food_set"))],
       [btn("🏅 Перки", pageData(userId, "perks"))],
       [btn("🎒 Инвентарь", pageData(userId, "inventory"))],
-      [btn("📦 Архивные наборы и ящики", pageData(userId, "archive"))],
+      [btn("📋 Наборы и ящики", pageData(userId, "archive"))],
       [btn("📋 Главное меню", "gm:" + userId + ":home")],
     ];
   }
