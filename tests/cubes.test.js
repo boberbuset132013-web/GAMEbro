@@ -9,13 +9,13 @@ test("cube command aliases are recognized", () => {
 
 test("three dice with a total of 13 or more win and award 200-300 points", () => {
   assert.deepEqual(resolveCubesRoll([6, 4, 3], 250), {
-    dice: [6, 4, 3], total: 13, won: true, cost: 50, reward: 250,
+    dice: [6, 4, 3], total: 13, won: true, reward: 250,
   });
 });
 
-test("a losing roll still costs 50 points and awards nothing", () => {
+test("a losing roll awards no points and never reduces the balance", () => {
   assert.deepEqual(resolveCubesRoll([2, 3, 4], 250), {
-    dice: [2, 3, 4], total: 9, won: false, cost: 50, reward: 0,
+    dice: [2, 3, 4], total: 9, won: false, reward: 0,
   });
 });
 
