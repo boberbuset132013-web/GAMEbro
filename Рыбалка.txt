@@ -1,0 +1,1322 @@
+# fishing.py — рыбалка v1.0
+import asyncio
+import json
+import random
+import time
+from aiogram import types
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+from db import (
+get_balance, change_balance,
+get_bot_state, set_bot_state,
+get_inventory, set_item, set_pending, remove_item, get_item_at,
+is_vip, get_backpack_until, has_blue_check,
+)
+
+_bot = None
+MAX_SLOTS_BASE = 20
+MAX_SLOTS_VIP = 30
+BACKPACK_EXTRA_SLOTS = 7
+
+FISHING_VERSION = "1.0"
+
+============ ЛОКАЦИИ ============
+
+FISH_LOCATIONS = {
+1: {"name": "🏞️ Деревенский пруд",  "unlock": 0,      "lake_limit": 100, "refill_hours": 5, "vip_only": False},
+2: {"name": "🏔️ Горное озеро",      "unlock": 15000,  "lake_limit": 100, "refill_hours": 5, "vip_only": False},
+3: {"name": "🌊 Морской залив",     "unlock": 60000,  "lake_limit": 100, "refill_hours": 5, "vip_only": False},
+4: {"name": "🌑 Тёмный омут",       "unlock": 250000, "lake_limit": 100, "refill_hours": 5, "vip_only": False},
+5: {"name": "❄️ Ледяная бездна",    "unlock": 600000, "lake_limit": 100, "refill_hours": 5, "vip_only": False},
+6: {"name": "🌠 Затонувший город",  "unlock": 0,      "lake_limit": 100, "refill_hours": 5, "vip_only": True},
+}
+
+FISH_DB = {
+1: [
+("🥾", "Старый ботинок",   20,     "common"),
+("🐟", "Окунь",            80,     "common"),
+("🐡", "Карась",           100,    "common"),
+("🐠", "Плотва",           120,    "common"),
+("🦐", "Креветка",         147,    "common"),
+("🐸", "Лягушка",          233,    "uncommon"),
+("🦞", "Рак",              333,    "uncommon"),
+("🐢", "Черепаха",         800,    "rare"),
+("🐍", "Уж",               1200,   "rare"),
+("🦦", "Выдра",            2333,   "epic"),
+("🦢", "Лебедь",           3667,   "epic"),
+("👑", "Царь-рыба",        12000,  "legendary"),
+("🌊", "Дух пруда",        18000,  "mythic"),
+("💫", "Дух-хранитель",    40000,  "divine"),
+],
+2: [
+("🐟", "Форель",           133,    "common"),
+("🐠", "Хариус",           173,    "common"),
+("🐡", "Гольян",           120,    "common"),
+("🦐", "Речная креветка",  227,    "common"),
+("🦀", "Речной краб",      467,    "uncommon"),
+("🐢", "Болотная черепаха",1067,   "rare"),
+("🐊", "Молодой крокодил", 2800,   "epic"),
+("🗡️", "Рыба-меч",         8000,   "epic"),
+("🐋", "Малый кит",        18667,  "legendary"),
+("🌌", "Лунная рыба",      28000,  "mythic"),
+("💫", "Дитя Луны",        75000,  "divine"),
+],
+3: [
+("🐟", "Сельдь",           167,    "common"),
+("🐠", "Скумбрия",         213,    "common"),
+("🦑", "Кальмар",          400,    "common"),
+("🦐", "Тигровая креветка",533,    "uncommon"),
+("🦀", "Камчатский краб",  1467,   "uncommon"),
+("🐙", "Осьминог",         3000,   "rare"),
+("🐡", "Рыба-ёж",          4333,   "rare"),
+("🦈", "Акула",            10000,  "epic"),
+("🗡️", "Марлин",           16667,  "legendary"),
+("🐋", "Синий кит",        46667,  "legendary"),
+("🌊", "Левиафан",         75000,  "mythic"),
+("💫", "Владыка Бездны",   180000, "divine"),
+],
+4: [
+("🐟", "Слепой угорь",     333,    "common"),
+("🦐", "Пещерная креветка",600,    "common"),
+("🐙", "Мрак-осьминог",    2333,   "uncommon"),
+("🦑", "Глубинный кальмар",4667,   "rare"),
+("🐊", "Тёмный крокодил",  10000,  "rare"),
+("🦈", "Бездна-акула",     25333,  "epic"),
+("🗡️", "Клинок тьмы",      60000,  "legendary"),
+("👁️", "Око пучины",       146667, "legendary"),
+("🌑", "Пожиратель",       220000, "mythic"),
+("💫", "Тень Пустоты",     450000, "divine"),
+],
+5: [
+("🐟", "Ледяная треска",   533,    "common"),
+("🐠", "Полярная плотва",  733,    "common"),
+("🦐", "Криль",            1000,   "uncommon"),
+("🦀", "Ледяной краб",     3000,   "rare"),
+("🐙", "Крио-осьминог",    8000,   "rare"),
+("🦈", "Ледяная акула",    30000,  "epic"),
+("🐋", "Вечный кит",       100000, "legendary"),
+("❄️", "Дух зимы",         266667, "legendary"),
+("🌌", "Космический кит",  500000, "mythic"),
+("💫", "Творец Вселенной", 950000, "divine"),
+],
+6: [
+("🏮", "Затонувший фонарь",    1200,  "common"),
+("🐠", "Неоновая рыбка",       2200,  "common"),
+("🦐", "Светящаяся креветка",  4000,  "uncommon"),
+("🐡", "Рыба-призрак",         8000,  "uncommon"),
+("🦑", "Глубинный кальмар",    18000, "rare"),
+("🦀", "Краб-руина",           35000, "rare"),
+("🐙", "Тентакль бездны",      90000, "epic"),
+("🦈", "Акула-страж",          220000,"epic"),
+("🐉", "Морской дракон",       450000,"legendary"),
+("👑", "Хранитель глубин",     800000,"legendary"),
+("🌌", "Затонувшее божество",  1500000,"mythic"),
+("💫", "Дух затонувших",       4000000,"divine"),
+("💫", "Вечный страж",         8000000,"divine"),
+],
+}
+
+RARITY_EMOJI = {
+"common": "⚪", "uncommon": "🟢", "rare": "🔵",
+"epic": "🟣", "legendary": "🟡", "mythic": "🔴",
+"divine": "💫",
+}
+GOOD_RARITY_WEIGHTS = {"rare": 55, "epic": 30, "legendary": 12, "mythic": 2.99, "divine": 0.01}
+BAD_RARITY_WEIGHTS  = {"common": 78, "uncommon": 22}
+
+TARGET_FORCE = {
+"common":    (3, 5),
+"uncommon":  (5, 8),
+"rare":      (10, 15),
+"epic":      (18, 25),
+"legendary": (28, 40),
+"mythic":    (45, 60),
+"divine":    (70, 90),
+}
+
+============ МИНИ-ИГРА: ТИК ТЯГИ ============
+
+Сколько силы тяги отнимается за 1 тик (каждые PULL_TICK_SECONDS сек)
+
+PULL_TICK_SECONDS = 1.5         # частота тика
+PULL_FIRST_DELAY  = 3.0         # первый тик через 3 сек (дать игроку время)
+
+PULL_DRAIN_BY_RARITY = {
+"common":    1,
+"uncommon":  1,
+"rare":      2,
+"epic":      2,
+"legendary": 3,
+"mythic":    4,
+"divine":    5,
+}
+PULL_DRAIN_BOX = {
+"box_wooden": 1,
+"box_iron":   2,
+"box_golden": 3,
+"box_titan":  4,
+}
+
+============ УДОЧКИ ============
+
+RODS = {
+1:  {"name": "🪵 Палка-копалка",     "price": 0,       "power": 1, "dist": 2,  "rare_bonus": 0.00},
+2:  {"name": "🎣 Деревянная удочка",  "price": 3000,    "power": 2, "dist": 3,  "rare_bonus": 0.02},
+3:  {"name": "🎣 Рыбацкая удочка",    "price": 8000,    "power": 2, "dist": 4,  "rare_bonus": 0.04},
+4:  {"name": "🎣 Карбоновая удочка",  "price": 18000,   "power": 3, "dist": 5,  "rare_bonus": 0.06},
+5:  {"name": "🎣 Спиннинг",           "price": 35000,   "power": 3, "dist": 6,  "rare_bonus": 0.09},
+6:  {"name": "🎣 Титановая удочка",   "price": 70000,   "power": 4, "dist": 7,  "rare_bonus": 0.12},
+7:  {"name": "⚡ Электроудочка",      "price": 140000,  "power": 4, "dist": 9,  "rare_bonus": 0.16},
+8:  {"name": "🔮 Магическая удочка",  "price": 280000,  "power": 5, "dist": 10, "rare_bonus": 0.20},
+9:  {"name": "🌌 Космическая удочка", "price": 600000,  "power": 6, "dist": 12, "rare_bonus": 0.25},
+10: {"name": "💫 Легендарная удочка", "price": 1500000, "power": 7, "dist": 14, "rare_bonus": 0.30},
+}
+ROD_MAX = 10
+
+============ НАЖИВКА / ПРИМАНКА ============
+
+Прокачка A: уровень приманки (влияет на скорость клёва)
+
+BAIT_MAX_LEVEL = 7
+BAIT_LEVEL_BASE_PRICE = 2000
+BAIT_LEVEL_STEP = 3000
+BAIT_LEVEL_SPEEDUP = 0.5        # −0.5 сек клёва за уровень
+
+Прокачка B: вместимость приманок (макс. количество в стойке)
+
+BAIT_CAPACITY_LEVELS = 7        # 1..7 (6 улучшений)
+BAIT_CAPACITY_BASE = 10         # стартовое макс. кол-во
+BAIT_CAPACITY_STEP = 10         # +10 за уровень
+BAIT_CAPACITY_BASE_PRICE = 2000 # 2000 → 5000 → 8000 → … +3000
+BAIT_CAPACITY_PRICE_STEP = 3000
+
+BAIT_START_COUNT = 10           # стартовое количество
+BAIT_REFILL_COST = 500
+BAIT_REFILL_HOURS = 2
+BAIT_REFILL_COOLDOWN = BAIT_REFILL_HOURS * 3600
+
+============ ЯЩИКИ ============
+
+BOXES = {
+"box_wooden": {"emoji": "📦", "name": "Деревянный ящик", "rarity_ru": "обычный",
+"pts": (300, 1200), "item_chance": 0.45},
+"box_iron":   {"emoji": "🧱", "name": "Железный ящик",   "rarity_ru": "редкий",
+"pts": (1500, 4500), "item_chance": 0.55},
+"box_golden": {"emoji": "🥇", "name": "Золотой ящик",    "rarity_ru": "мифический",
+"pts": (5000, 15000), "item_chance": 0.65},
+"box_titan":  {"emoji": "💠", "name": "Титановый ящик",  "rarity_ru": "легендарный",
+"pts": (15000, 50000), "item_chance": 0.75},
+}
+
+BOX_DROP_CHANCE = {
+"box_wooden": 0.0400,
+"box_iron":   0.0150,
+"box_golden": 0.0030,
+"box_titan":  0.0005,
+}
+
+BOX_ITEMS = {
+
+============ ДЕРЕВЯННЫЙ (10) ============
+
+"fw_1":  ("🪱", "Живая приманка",       "fish_luck",  {"pct":  5, "dur": 1800}),
+"fw_2":  ("🎣", "Крепкая леска",        "pull_bonus", {"amt":  1, "dur": 1800}),
+"fw_3":  ("🪝", "Острый крючок",        "rare_bonus", {"pct":  8, "dur": 1800}),
+"fw_4":  ("🫧", "Пузырьковый поплавок", "bite_speed", {"pct": 10, "dur": 1800}),
+"fw_5":  ("🌿", "Водоросль-обманка",    "box_chance", {"pct":  5, "dur": 1800}),
+"fw_6":  ("🍯", "Сладкая наживка",      "no_bait_use",{"pct": 20, "dur": 1800}),
+"fw_7":  ("🪨", "Мелкий груз",          "fish_luck",  {"pct":  3, "dur": 2700}),
+"fw_8":  ("🐛", "Червь-мутант",         "pull_bonus", {"amt":  1, "dur":  900}),
+"fw_9":  ("🧂", "Ароматная соль",       "bite_speed", {"pct":  5, "dur": 1800}),
+"fw_10": ("🥫", "Банка опарышей",       "bait_add",   {"amt":  2}),
+
+============ ЖЕЛЕЗНЫЙ (10) ============
+
+"fi_1":  ("🪱", "Гигантский червь",      "fish_luck",  {"pct": 10, "dur": 1800}),
+"fi_2":  ("🎣", "Усиленная леска",       "pull_bonus", {"amt":  2, "dur": 1800}),
+"fi_3":  ("🪝", "Тигриный крючок",       "rare_bonus", {"pct": 12, "dur": 1800}),
+"fi_4":  ("🫧", "Светящийся поплавок",   "bite_speed", {"pct": 15, "dur": 1800}),
+"fi_5":  ("🌿", "Светящаяся водоросль",  "box_chance", {"pct": 10, "dur": 1800}),
+"fi_6":  ("🍯", "Медовая наживка",       "no_bait_use",{"pct": 30, "dur": 1800}),
+"fi_7":  ("🪨", "Свинцовый груз",        "fish_luck",  {"pct":  8, "dur": 2700}),
+"fi_8":  ("🐛", "Паразит-мутант",        "pull_bonus", {"amt":  2, "dur": 1200}),
+"fi_9":  ("🧂", "Рыбная соль",           "bite_speed", {"pct": 10, "dur": 2400}),
+"fi_10": ("🥫", "Банка жуков",           "bait_add",   {"amt":  5}),
+
+============ ЗОЛОТОЙ (10) ============
+
+"fg_1":  ("🪱", "Королевский червь",     "fish_luck",  {"pct": 20, "dur": 1800}),
+"fg_2":  ("🎣", "Мифриловая леска",      "pull_bonus", {"amt":  3, "dur": 1800}),
+"fg_3":  ("🪝", "Алмазный крючок",       "rare_bonus", {"pct": 20, "dur": 1800}),
+"fg_4":  ("🫧", "Магический поплавок",   "bite_speed", {"pct": 25, "dur": 1800}),
+"fg_5":  ("🌿", "Подводный цветок",      "box_chance", {"pct": 15, "dur": 1800}),
+"fg_6":  ("🍯", "Гномий мёд",            "no_bait_use",{"pct": 50, "dur": 1800}),
+"fg_7":  ("🪨", "Золотой груз",          "fish_luck",  {"pct": 15, "dur": 2700}),
+"fg_8":  ("🐛", "Древний червь",         "pull_bonus", {"amt":  3, "dur": 1800}),
+"fg_9":  ("🧂", "Эльфийская соль",       "bite_speed", {"pct": 20, "dur": 2700}),
+"fg_10": ("🥫", "Банка светлячков",      "bait_add",   {"amt": 10}),
+
+============ ТИТАНОВЫЙ (10) ============
+
+"ft_1":  ("🪱", "Космический червь",     "fish_luck",  {"pct": 35, "dur": 1800}),
+"ft_2":  ("🎣", "Звёздная леска",        "pull_bonus", {"amt":  5, "dur": 1800}),
+"ft_3":  ("🪝", "Божественный крючок",   "rare_bonus", {"pct": 35, "dur": 1800}),
+"ft_4":  ("🫧", "Плазменный поплавок",   "bite_speed", {"pct": 40, "dur": 1800}),
+"ft_5":  ("🌿", "Кристалл глубин",       "box_chance", {"pct": 25, "dur": 1800}),
+"ft_6":  ("🍯", "Мёд богов",             "no_bait_use",{"pct": 75, "dur": 1800}),
+"ft_7":  ("🪨", "Титановый груз",        "fish_luck",  {"pct": 25, "dur": 2700}),
+"ft_8":  ("🐛", "Мифический червь",      "pull_bonus", {"amt":  5, "dur": 1800}),
+"ft_9":  ("🧂", "Соль вечности",         "bite_speed", {"pct": 35, "dur": 3600}),
+"ft_10": ("🥫", "Банка душ",             "bait_add",   {"amt": 20}),
+
+}
+
+FISH_ITEM_NAMES = {}
+for _k, _v in BOXES.items():
+FISH_ITEM_NAMES[_k] = (_v["emoji"], _v["name"])
+for _k, _v in BOX_ITEMS.items():
+FISH_ITEM_NAMES[_k] = (_v[0], _v[1])
+
+============ УТИЛИТЫ ============
+
+def init(bot_instance):
+global _bot
+_bot = bot_instance
+
+def item_info(key):
+return FISH_ITEM_NAMES.get(key)
+
+def _tag(msg):
+u = msg.from_user
+return f"@{u.username}" if u.username else (u.first_name or "друг")
+
+async def _reply(msg, text, **kw):
+try:
+if msg.chat.type == "private":
+return await msg.answer(text, **kw)
+return await msg.answer(f"👤 {_tag(msg)}\n{text}", **kw)
+except Exception:
+return None
+
+async def _answer(call, text=None, alert=False):
+try:
+await call.answer(text, show_alert=alert)
+except Exception:
+pass
+
+async def _edit(m, text, **kw):
+try:
+return await m.edit_text(text, **kw)
+except Exception:
+return None
+
+async def _max_slots(uid):
+base = MAX_SLOTS_VIP if await is_vip(uid) else MAX_SLOTS_BASE
+if await get_backpack_until(uid) > int(time.time()):
+base += BACKPACK_EXTRA_SLOTS
+return base
+
+async def _give(uid, item):
+ms = await _max_slots(uid)
+inv = await get_inventory(uid)
+used = {s for s, _ in inv}
+for slot in range(1, ms + 1):
+if slot not in used:
+await set_item(uid, slot, item)
+return slot
+await set_pending(uid, item)
+return None
+
+def _fmt_wait(sec):
+sec = max(0, int(sec))
+h, m, s = sec // 3600, (sec % 3600) // 60, sec % 60
+if h: return f"{h} ч {m} мин"
+if m: return f"{m} мин {s} сек"
+return f"{s} сек"
+
+def _bait_lvl_price(level):
+"""Цена улучшения уровня приманки (время клёва) level → level+1."""
+return BAIT_LEVEL_BASE_PRICE + (level - 1) * BAIT_LEVEL_STEP
+
+def _bait_cap_price(level):
+"""Цена улучшения вместимости приманок level → level+1."""
+return BAIT_CAPACITY_BASE_PRICE + (level - 1) * BAIT_CAPACITY_PRICE_STEP
+
+def _bait_max_count(cap_level):
+"""Максимум приманок для уровня вместимости."""
+return BAIT_CAPACITY_BASE + (cap_level - 1) * BAIT_CAPACITY_STEP
+
+def _effect_text(effect, params):
+params = params or {}
+dur = params.get("dur", 0)
+dur_str = f"на {dur // 60} мин" if dur else ""
+if effect == "fish_luck":
+return f"🍀 +{params.get('pct', 0)}% к удаче в рыбалке {dur_str}"
+if effect == "pull_bonus":
+return f"💪 +{params.get('amt', 0)} к силе тяги {dur_str}"
+if effect == "rare_bonus":
+return f"🔵 +{params.get('pct', 0)}% к шансу редкой рыбы {dur_str}"
+if effect == "bite_speed":
+return f"⏱ −{params.get('pct', 0)}% к времени клёва {dur_str}"
+if effect == "box_chance":
+return f"📦 +{params.get('pct', 0)}% к шансу ящика {dur_str}"
+if effect == "no_bait_use":
+return f"🪱 {params.get('pct', 0)}% шанс не потратить приманку {dur_str}"
+if effect == "bait_add":
+return f"🪱 +{params.get('amt', 0)} приманок"
+return ""
+
+============ СОСТОЯНИЕ ============
+
+_fish_casts = {}
+_pull_games = {}
+_fish_cooldowns = {}
+
+async def state(uid):
+raw = await get_bot_state(f"fish_state{uid}")
+if not raw:
+return {"loc": 1, "rod": 1,
+"bait_level": 1, "bait_count": BAIT_START_COUNT,
+"bait_capacity": 1, "bait_refill_ts": 0,
+"slots": 3, "unlocked": [1], "lakes": {}}
+try:
+st = json.loads(raw)
+except Exception:
+return {"loc": 1, "rod": 1,
+"bait_level": 1, "bait_count": BAIT_START_COUNT,
+"bait_capacity": 1, "bait_refill_ts": 0,
+"slots": 3, "unlocked": [1], "lakes": {}}
+st.setdefault("loc", 1); st.setdefault("rod", 1)
+st.setdefault("bait_level", 1)
+st.setdefault("bait_capacity", 1)
+st.setdefault("bait_count", BAIT_START_COUNT)
+st.setdefault("bait_refill_ts", 0)
+st.setdefault("slots", 3); st.setdefault("unlocked", [1]); st.setdefault("lakes", {})
+if st["bait_level"] > BAIT_MAX_LEVEL:
+st["bait_level"] = BAIT_MAX_LEVEL
+if st["bait_capacity"] > BAIT_CAPACITY_LEVELS:
+st["bait_capacity"] = BAIT_CAPACITY_LEVELS
+if st["rod"] > ROD_MAX:
+st["rod"] = ROD_MAX
+return st
+
+async def save_state(uid, st):
+await set_bot_state(f"fish_state{uid}", json.dumps(st))
+
+async def _lake(uid, loc_id, st):
+loc = FISH_LOCATIONS[loc_id]
+key = str(loc_id)
+lake = st["lakes"].get(key)
+now = int(time.time())
+if lake is None:
+st["lakes"][key] = {"count": loc["lake_limit"], "last": now}
+return st["lakes"][key]
+if now - lake.get("last", 0) >= loc["refill_hours"] * 3600:
+lake["count"] = loc["lake_limit"]
+lake["last"] = now
+return lake
+
+async def pond(uid):
+raw = await get_bot_state(f"pond{uid}")
+if not raw: return {}
+try:
+d = json.loads(raw)
+return d if isinstance(d, dict) else {}
+except Exception:
+return {}
+
+async def save_pond(uid, pond):
+await set_bot_state(f"pond{uid}", json.dumps(pond))
+
+def _find_fish(key):
+for loc_id, lst in FISH_DB.items():
+for emoji, name, price, rarity in lst:
+if name == key:
+return emoji, name, price, rarity
+return None
+
+============ АВТО-ВОССТАНОВЛЕНИЕ ПРИМАНКИ ============
+
+async def _apply_bait_autorefill(uid, st):
+now = int(time.time())
+ts = st.get("bait_refill_ts", 0) or 0
+max_c = _bait_max_count(st["bait_capacity"])
+if ts <= 0:
+st["bait_refill_ts"] = now
+return st
+if now - ts >= BAIT_REFILL_COOLDOWN and st["bait_count"] < max_c:
+st["bait_count"] = max_c
+st["bait_refill_ts"] = now
+return st
+
+async def _bait_refill_status(uid, st):
+now = int(time.time())
+ts = st.get("bait_refill_ts", 0) or 0
+if ts <= 0: return 0
+left = BAIT_REFILL_COOLDOWN - (now - ts)
+return max(0, left)
+
+============ БУСТЫ ============
+
+async def get_boost(uid, key):
+raw = await get_bot_state(f"fish_boost{uid}_{key}")
+if not raw: return None
+try: d = json.loads(raw)
+except Exception: return None
+if d.get("until", 0) <= int(time.time()): return None
+return d
+
+async def set_boost(uid, key, value, dur):
+until = int(time.time()) + dur
+await set_bot_state(f"fish_boost{uid}_{key}",
+json.dumps({"value": value, "until": until}))
+
+async def _sum_boost(uid, key):
+total = 0
+for _k, v in BOX_ITEMS.items():
+if v[2] != key: continue
+d = await _get_boost(uid, _k)
+if d: total += d.get("value", 0)
+return total
+
+============ МЕНЮ ============
+
+async def _menu_text(uid):
+st = await _state(uid)
+st = await _apply_bait_autorefill(uid, st)
+await _save_state(uid, st)
+loc_id = st["loc"]
+loc = FISH_LOCATIONS[loc_id]
+lake = await _lake(uid, loc_id, st)
+await _save_state(uid, st)
+pond = await _pond(uid)
+total = 0
+for name, count in pond.items():
+info = _find_fish(name)
+if info: total += info[2] * count
+rod = RODS[st["rod"]]
+max_c = _bait_max_count(st["bait_capacity"])
+refill_left = await _bait_refill_status(uid, st)
+if st["bait_count"] >= max_c:
+bait_line = f"🪱 Приманка: <b>{st['bait_count']}/{max_c}</b>"
+else:
+bait_line = (f"🪱 Приманка: <b>{st['bait_count']}/{max_c}</b>\n"
+f"   ⏳ Авто-восст. через <b>{_fmt_wait(refill_left)}</b> · или 🔄 за {BAIT_REFILL_COST}🌀")
+lines = [
+f"🎣 <b>РЫБАЛКА</b> <i>v{FISHING_VERSION}</i>\n",
+f"📍 Локация: <b>{loc['name']}</b>",
+f"🐟 В озере: <b>{lake['count']}/{loc['lake_limit']}</b>",
+f"🎒 Слотов улова: <b>{len(pond)}/{st['slots']}</b>",
+f"🎣 Удочка: <b>{rod['name']}</b> (сила {rod['power']}, дальность {rod['dist']})",
+bait_line,
+f"💰 Стоимость улова: <b>{total}🌀</b>",
+]
+return "\n".join(lines)
+
+def menu_kb(uid):
+kb = InlineKeyboardBuilder()
+kb.button(text="🎣 Забросить удочку", callback_data=f"fish_cast{uid}")
+kb.button(text="📦 Улов", callback_data=f"fish_pond_{uid}")
+kb.button(text="⬆️ Улучшения", callback_data=f"fish_upg_{uid}")
+kb.button(text="🗺️ Локации", callback_data=f"fish_locs_{uid}")
+kb.button(text="🪱 Приманка", callback_data=f"fish_bait_{uid}")
+kb.adjust(1)
+return kb
+
+============ РЕГИСТРАЦИЯ ============
+
+def register_handlers(dp):
+
+@dp.message(lambda m: m.text and m.text.lower() in ("рыбачить", "рыбалка", "порыбачить"))
+async def fish_cmd(message: types.Message):
+uid = message.from_user.id
+now = int(time.time())
+cd = _fish_cooldowns.get(uid, 0)
+if now < cd:
+await _reply(message, f"⏳ Кулдаун: {_fmt_wait(cd - now)}"); return
+if uid in _fish_casts:
+await _reply(message, "🎣 Ты уже забросил удочку."); return
+text = await _menu_text(uid)
+await _reply(message, text, reply_markup=_menu_kb(uid).as_markup(), parse_mode="HTML")
+
+---- МЕНЮ ПРИМАНКИ ----
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_bait_"))
+async def fish_bait_menu(call: types.CallbackQuery):
+uid = int(call.data.split("_")[2])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+st = await _state(uid)
+st = await _apply_bait_autorefill(uid, st)
+await _save_state(uid, st)
+refill_left = await _bait_refill_status(uid, st)
+bal = await get_balance(uid)
+max_c = _bait_max_count(st["bait_capacity"])
+lvl_price = _bait_lvl_price(st["bait_level"]) if st["bait_level"] < BAIT_MAX_LEVEL else None
+cap_price = _bait_cap_price(st["bait_capacity"]) if st["bait_capacity"] < BAIT_CAPACITY_LEVELS else None
+
+lines = [    
+    f"🪱 <b>ПРИМАНКА</b>\n",    
+    f"Запас: <b>{st['bait_count']}/{max_c}</b>",    
+    f"💰 Баланс: {bal}🌀\n",    
+    f"<b>Прокачка 1 — уровень</b> (время клёва): <b>{st['bait_level']}/{BAIT_MAX_LEVEL}</b>",    
+    f"   −{(st['bait_level']-1)*BAIT_LEVEL_SPEEDUP:.1f} сек к клёву",    
+    f"<b>Прокачка 2 — вместимость</b>: <b>{st['bait_capacity']}/{BAIT_CAPACITY_LEVELS}</b>",    
+    f"   Максимум приманок: {max_c}",    
+    "",    
+    f"⏳ Авто-восстановление: через <b>{_fmt_wait(refill_left)}</b>",    
+    f"🔄 Или восстановить сейчас за <b>{BAIT_REFILL_COST}🌀</b>",    
+    "",    
+    "<i>Без приманки рыба клюёт в 3 раза дольше.</i>",    
+]    
+kb = InlineKeyboardBuilder()    
+if st["bait_count"] < max_c:    
+    kb.button(text=f"🔄 Восстановить за {BAIT_REFILL_COST}🌀",    
+              callback_data=f"fish_baitrefill_{uid}")    
+if lvl_price:    
+    kb.button(text=f"⬆️ Уровень приманки {st['bait_level']+1} ({lvl_price}🌀)",    
+              callback_data=f"fish_baitlvl_{uid}")    
+if cap_price:    
+    kb.button(text=f"📦 Вместимость {st['bait_capacity']+1} ({cap_price}🌀)",    
+              callback_data=f"fish_baitcap_{uid}")    
+kb.button(text="⬅️ Назад", callback_data=f"fish_menu_{uid}")    
+kb.adjust(1)    
+await _edit(call.message, "\n".join(lines), reply_markup=kb.as_markup(), parse_mode="HTML")    
+await _answer(call)
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_baitrefill_"))
+async def fish_bait_refill(call: types.CallbackQuery):
+uid = int(call.data.split("_")[2])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+st = await _state(uid)
+max_c = _bait_max_count(st["bait_capacity"])
+if st["bait_count"] >= max_c:
+await _answer(call, "Уже полная.", alert=True); return
+if await get_balance(uid) < BAIT_REFILL_COST:
+await _answer(call, f"❌ Нужно {BAIT_REFILL_COST}🌀", alert=True); return
+await change_balance(uid, -BAIT_REFILL_COST)
+st["bait_count"] = max_c
+st["bait_refill_ts"] = int(time.time())
+await _save_state(uid, st)
+await _answer(call, f"✅ Приманка восстановлена: {max_c}/{max_c}", alert=True)
+try: await fish_bait_menu(call)
+except Exception: pass
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_baitlvl_"))
+async def fish_baitlvl(call: types.CallbackQuery):
+uid = int(call.data.split("_")[2])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+st = await _state(uid)
+if st["bait_level"] >= BAIT_MAX_LEVEL:
+await _answer(call, "MAX!", alert=True); return
+price = _bait_lvl_price(st["bait_level"])
+if await get_balance(uid) < price:
+await _answer(call, f"❌ Нужно {price}🌀", alert=True); return
+await change_balance(uid, -price)
+st["bait_level"] += 1
+await _save_state(uid, st)
+await _answer(call, f"✅ Уровень приманки {st['bait_level']}/{BAIT_MAX_LEVEL}", alert=True)
+try: await fish_bait_menu(call)
+except Exception: pass
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_baitcap_"))
+async def fish_baitcap(call: types.CallbackQuery):
+uid = int(call.data.split("_")[2])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+st = await _state(uid)
+if st["bait_capacity"] >= BAIT_CAPACITY_LEVELS:
+await _answer(call, "MAX!", alert=True); return
+price = _bait_cap_price(st["bait_capacity"])
+if await get_balance(uid) < price:
+await _answer(call, f"❌ Нужно {price}🌀", alert=True); return
+await change_balance(uid, -price)
+st["bait_capacity"] += 1
+await _save_state(uid, st)
+new_max = _bait_max_count(st["bait_capacity"])
+await _answer(call, f"✅ Вместимость {st['bait_capacity']}/{BAIT_CAPACITY_LEVELS}\nМакс. приманок: {new_max}", alert=True)
+try: await fish_bait_menu(call)
+except Exception: pass
+
+---- Улов ----
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_pond_"))
+async def fish_pond_btn(call: types.CallbackQuery):
+uid = int(call.data.split("_")[2])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+await _show_pond_msg(call.message, uid)
+await _answer(call)
+
+@dp.message(lambda m: m.text and m.text.lower() in ("улов", "мой улов", "рыба"))
+async def fish_pond_cmd(message: types.Message):
+await _show_pond_msg(message, message.from_user.id)
+
+async def _show_pond_msg(msg, uid):
+pond = await _pond(uid)
+if not pond:
+await _reply(msg, "📦 Улов пуст. Напиши <code>рыбачить</code>.", parse_mode="HTML")
+return
+lines = ["📦 <b>Улов:</b>\n"]; total = 0
+for name, count in sorted(pond.items()):
+info = _find_fish(name)
+if not info: continue
+emoji, fname, price, rar = info
+val = price * count; total += val
+lines.append(f"{RARITY_EMOJI[rar]} {emoji} {fname} × {count} = {val}🌀")
+lines.append(f"\n💰 Итого: <b>{total}🌀</b>")
+lines.append("📤 Продать: <code>продать улов</code>")
+await _reply(msg, "\n".join(lines), parse_mode="HTML")
+
+@dp.message(lambda m: m.text and m.text.lower() in ("продать улов", "продать рыбу", "сбыть улов"))
+async def fish_sell_cmd(message: types.Message):
+uid = message.from_user.id
+pond = await _pond(uid)
+if not pond:
+await _reply(message, "Улов пуст."); return
+total = 0; lines = ["🐟 <b>Продано:</b>\n"]
+for name, count in sorted(pond.items()):
+info = _find_fish(name)
+if not info: continue
+emoji, fname, price, rar = info
+val = price * count; total += val
+lines.append(f"{emoji} {fname} × {count} = +{val}🌀")
+await change_balance(uid, total)
+await _save_pond(uid, {})
+lines.append(f"\n💰 Выручка: <b>+{total}🌀</b>")
+await _reply(message, "\n".join(lines), parse_mode="HTML")
+
+---- Заброс ----
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_cast_"))
+async def fish_cast_btn(call: types.CallbackQuery):
+uid = int(call.data.split("_")[2])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+now = int(time.time())
+if now < _fish_cooldowns.get(uid, 0):
+await _answer(call, f"⏳ Кулдаун: {_fmt_wait(_fish_cooldowns[uid]-now)}", alert=True); return
+if uid in _fish_casts:
+await _answer(call, "Уже заброшено!", alert=True); return
+st = await _state(uid)
+st = await _apply_bait_autorefill(uid, st)
+loc_id = st["loc"]
+loc = FISH_LOCATIONS[loc_id]
+lake = await _lake(uid, loc_id, st)
+await _save_state(uid, st)
+if lake["count"] <= 0:
+left = loc["refill_hours"] * 3600 - (int(time.time()) - lake["last"])
+await _edit(call.message,
+f"🎣 <b>В озере пока что нет рыб!</b>\n\n⏳ Ждать: <b>{_fmt_wait(max(0, left))}</b>",
+parse_mode="HTML")
+await _answer(call); return
+# Списываем приманку (с шансом не потратить)
+max_c = _bait_max_count(st["bait_capacity"])
+no_bait_use_pct = await _sum_boost(uid, "no_bait_use")
+keep_bait = False
+if st["bait_count"] > 0 and no_bait_use_pct > 0:
+if random.random() * 100 < no_bait_use_pct:
+keep_bait = True
+if st["bait_count"] > 0 and not keep_bait:
+st["bait_count"] -= 1
+await save_state(uid, st)
+bait_msg = f"🪱 Приманка: {st['bait_count']}/{max_c}"
+if keep_bait: bait_msg += " (🎯 не потрачена!)"
+elif st["bait_count"] == 0: bait_msg = "⚠️ <b>Без приманки</b> — клёв ×3 дольше"
+kb = InlineKeyboardBuilder()
+kb.button(text="⬅️ Влево",  callback_data=f"fish_spot{uid}left")
+kb.button(text="🎯 Центр",  callback_data=f"fish_spot{uid}center")
+kb.button(text="➡️ Вправо", callback_data=f"fish_spot{uid}_right")
+kb.adjust(3)
+await _edit(call.message,
+f"🎣 <b>{loc['name']}</b>\n\n{bait_msg}\n\nВыбери место заброса:",
+reply_markup=kb.as_markup(), parse_mode="HTML")
+await _answer(call)
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_spot_"))
+async def fish_spot_btn(call: types.CallbackQuery):
+parts = call.data.split("_")
+uid = int(parts[2]); spot = parts[3]
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+if uid in _fish_casts: await _answer(call, "Уже заброшено!", alert=True); return
+st = await _state(uid)
+loc_id = st["loc"]
+lake = await _lake(uid, loc_id, st)
+if lake["count"] <= 0:
+await _edit(call.message, "🎣 В озере нет рыб. Жди.")
+await _answer(call); return
+lake["count"] -= 1
+await _save_state(uid, st)
+
+good_spot = random.choice(["left", "center", "right"])    
+rod = RODS[st["rod"]]    
+dist = max(1, rod["dist"] + random.choice([-1, 0, 0, 1]))    
+dist = min(dist, 15)    
+
+base_wait = random.uniform(10.0, 40.0)    
+no_bait = st["bait_count"] == 0    
+if no_bait: base_wait *= 3.0    
+base_wait -= (st["bait_level"] - 1) * BAIT_LEVEL_SPEEDUP    
+base_wait = max(1.5, base_wait)    
+bite_pct = await _sum_boost(uid, "bite_speed")    
+if bite_pct > 0: base_wait *= (1 - bite_pct / 100.0)    
+base_wait = max(1.0, base_wait)    
+
+gid = random.randint(1, 10**9)    
+cast = {    
+    "gid": gid, "loc": loc_id, "spot": spot, "good_spot": good_spot,    
+    "wait_sec": round(base_wait, 1), "dist": dist, "rod_id": st["rod"],    
+    "chat_id": call.message.chat.id, "msg_id": call.message.message_id,    
+    "phase": "waiting", "task": None, "used_bait": not no_bait,    
+}    
+_fish_casts[uid] = cast    
+cast["task"] = asyncio.create_task(_cast_waiter(uid, gid))    
+spot_ru = {"left": "влево ⬅️", "center": "по центру 🎯", "right": "вправо ➡️"}[spot]    
+await _edit(call.message,    
+    f"🎣 Удочка заброшена <b>{spot_ru}</b>\n📏 Дистанция: <b>{dist}</b>\n\n⏳ Ждём поклёвки...",    
+    parse_mode="HTML")    
+await _answer(call, "Заброшено!")
+
+async def _cast_waiter(uid, gid):
+cast = fish_casts.get(uid)
+if not cast or cast["gid"] != gid: return
+await asyncio.sleep(cast["wait_sec"])
+cast = fish_casts.get(uid)
+if not cast or cast["gid"] != gid: return
+cast["phase"] = "bite"
+cast["bite_until"] = time.time() + 3
+kb = InlineKeyboardBuilder()
+kb.button(text="🎣 ПОДСЕЧЬ!", callback_data=f"fish_hook{uid}{gid}")
+try:
+await _bot.edit_message_text(
+chat_id=cast["chat_id"], message_id=cast["msg_id"],
+text="❗ <b>КЛЮЁТ!</b> ❗\n\nУ тебя <b>3 секунды</b>, чтобы подсечь!",
+reply_markup=kb.as_markup(), parse_mode="HTML")
+except Exception:
+try:
+await _bot.send_message(cast["chat_id"],
+"❗ <b>КЛЮЁТ!</b> ❗\n\nПодсекай!",
+reply_markup=kb.as_markup(), parse_mode="HTML")
+except Exception: pass
+await asyncio.sleep(3.2)
+c2 = _fish_casts.get(uid)
+if c2 and c2["gid"] == gid and c2.get("phase") == "bite":
+del _fish_casts[uid]
+_fish_cooldowns[uid] = int(time.time()) + 15
+try:
+await _bot.edit_message_text(
+chat_id=cast["chat_id"], message_id=cast["msg_id"],
+text="💨 <b>Сорвалась!</b>\n\nКулдаун 15 сек.",
+parse_mode="HTML")
+except Exception: pass
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_hook_"))
+async def fish_hook_btn(call: types.CallbackQuery):
+parts = call.data.split("_")
+uid = int(parts[2]); gid = int(parts[3])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+cast = _fish_casts.get(uid)
+if not cast or cast["gid"] != gid or cast.get("phase") != "bite":
+await _answer(call, "Поздно!", alert=True); return
+if time.time() > cast.get("bite_until", 0):
+await _answer(call, "Опоздал!", alert=True); return
+del _fish_casts[uid]
+
+# Ролл ящика    
+box_chance = await _sum_boost(uid, "box_chance") / 100.0    
+total_box_chance = sum(BOX_DROP_CHANCE.values())    
+caught_box = None    
+if random.random() < (total_box_chance + box_chance):    
+    items = list(BOX_DROP_CHANCE.items())    
+    weights = [w for _, w in items]    
+    caught_box = random.choices([k for k, _ in items], weights=weights)[0]    
+
+if caught_box:    
+    # Мини-игра для ящика    
+    box = BOXES[caught_box]    
+    target_min, target_max = {    
+        "box_wooden": (8, 12),    
+        "box_iron":   (12, 16),    
+        "box_golden": (16, 22),    
+        "box_titan":  (22, 30),    
+    }[caught_box]    
+    target = random.randint(target_min, target_max)    
+    rod = RODS[(await _state(uid))["rod"]]    
+    pull_boost = await _sum_boost(uid, "pull_bonus")    
+    power = rod["power"] + pull_boost    
+    drain = PULL_DRAIN_BOX.get(caught_box, 1)    
+    gid2 = random.randint(1, 10**9)    
+    game = {    
+        "gid": gid2, "uid": uid,    
+        "force": 0, "target": target,    
+        "power": power, "drain": drain,    
+        "correct_pos": random.randint(0, 2),    
+        "kind": "box",    
+        "box_key": caught_box,    
+        "chat_id": call.message.chat.id,    
+        "msg_id": call.message.message_id,    
+        "done": False,    
+        "task_drain": None,    
+    }    
+    _pull_games[uid] = game    
+    game["task_drain"] = asyncio.create_task(_pull_drain_loop(uid, gid2))    
+    text = _pull_text(game, start=True)    
+    kb = _pull_kb(uid, gid2)    
+    await _edit(call.message, text, reply_markup=kb.as_markup(), parse_mode="HTML")    
+    await _answer(call, f"📦 {box['name']}!")    
+    return    
+
+# Рыба    
+st = await _state(uid)    
+rod = RODS[st["rod"]]    
+good_pct = 0.0    
+if cast["spot"] == cast["good_spot"]: good_pct += 0.10    
+good_pct += rod["rare_bonus"]    
+good_pct += (cast["dist"] - 1) * 0.02    
+good_pct += await _sum_boost(uid, "rare_bonus") / 100.0    
+good_pct += await _sum_boost(uid, "fish_luck") / 100.0    
+if await has_blue_check(uid): good_pct += 0.05    
+good_chance = min(0.95, 0.35 + good_pct)    
+is_good = random.random() < good_chance    
+
+rarity = _roll_rarity(is_good)    
+fish = _pick_fish(cast["loc"], rarity)    
+if not fish:    
+    await _answer(call, "Пусто.", alert=True); return    
+emoji, name, price, rar = fish    
+
+target_min, target_max = TARGET_FORCE.get(rarity, (3, 5))    
+target = random.randint(target_min, target_max)    
+pull_boost = await _sum_boost(uid, "pull_bonus")    
+power = rod["power"] + pull_boost    
+drain = PULL_DRAIN_BY_RARITY.get(rarity, 1)    
+
+gid2 = random.randint(1, 10**9)    
+game = {    
+    "gid": gid2, "uid": uid,    
+    "force": 0, "target": target,    
+    "power": power, "drain": drain,    
+    "correct_pos": random.randint(0, 2),    
+    "kind": "fish",    
+    "fish_key": name, "fish_emoji": emoji,    
+    "fish_price": price, "rarity": rarity,    
+    "chat_id": call.message.chat.id,    
+    "msg_id": call.message.message_id,    
+    "done": False,    
+    "task_drain": None,    
+}    
+_pull_games[uid] = game    
+game["task_drain"] = asyncio.create_task(_pull_drain_loop(uid, gid2))    
+text = _pull_text(game, start=True)    
+kb = _pull_kb(uid, gid2)    
+await _edit(call.message, text, reply_markup=kb.as_markup(), parse_mode="HTML")    
+await _answer(call, "Тяни!")
+
+def _roll_rarity(good):
+if good:
+return random.choices(list(GOOD_RARITY_WEIGHTS.keys()),
+weights=list(GOOD_RARITY_WEIGHTS.values()))[0]
+return random.choices(list(BAD_RARITY_WEIGHTS.keys()),
+weights=list(BAD_RARITY_WEIGHTS.values()))[0]
+
+def _pick_fish(loc_id, rarity):
+pool = [f for f in FISH_DB.get(loc_id, []) if f[3] == rarity]
+if not pool: pool = FISH_DB.get(loc_id, [])
+if not pool: return None
+return random.choice(pool)
+
+---- МИНИ-ИГРА ----
+
+def _pull_text(game, start=False):
+bar_total = 12
+pct = min(1.0, game["force"] / max(1, game["target"]))
+filled = int(bar_total * pct)
+bar = "█" * filled + "░" * (bar_total - filled)
+head = "🎣 <b>Тяни!</b>\n\n" if start else "🎣 <b>Тяни!</b>\n\n"
+obj = "📦 Ящик" if game.get("kind") == "box" else f"{game.get('fish_emoji', '🐟')} Что-то на крючке"
+return (f"{head}"
+f"{obj}\n\n"
+f"📊 [{bar}] {game['force']}/{game['target']}\n"
+f"💪 +{game['power']} за клик  ·  📉 −{game['drain']}/{int(PULL_TICK_SECONDS)}сек\n\n"
+f"👇 Кликай по <b>🎯</b>!")
+
+def pull_kb(uid, gid):
+kb = InlineKeyboardBuilder()
+g = pull_games.get(uid)
+if not g: return kb
+pos = g["correct_pos"]
+for i in range(3):
+txt = "🎯" if i == pos else "·"
+kb.button(text=txt, callback_data=f"fpull{uid}{gid}_{i}")
+kb.adjust(3)
+return kb
+
+async def _pull_drain_loop(uid, gid):
+"""Тик каждые PULL_TICK_SECONDS отнимает силу. Старт через PULL_FIRST_DELAY."""
+try:
+await asyncio.sleep(PULL_FIRST_DELAY)
+while True:
+game = _pull_games.get(uid)
+if not game or game["gid"] != gid: return
+if game.get("done"): return
+game["force"] = max(0, game["force"] - game["drain"])
+if game["force"] <= 0:
+game["done"] = True
+_pull_games.pop(uid, None)
+_fish_cooldowns[uid] = int(time.time()) + 15
+try:
+await _bot.edit_message_text(
+chat_id=game["chat_id"], message_id=game["msg_id"],
+text="💨 <b>Уплыла!</b>\n\nСила тяги иссякла.",
+parse_mode="HTML")
+except Exception: pass
+return
+try:
+await _bot.edit_message_text(
+chat_id=game["chat_id"], message_id=game["msg_id"],
+text=_pull_text(game), reply_markup=_pull_kb(uid, gid).as_markup(),
+parse_mode="HTML")
+except Exception: pass
+await asyncio.sleep(PULL_TICK_SECONDS)
+except asyncio.CancelledError:
+return
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fpull_"))
+async def fpull_click(call: types.CallbackQuery):
+parts = call.data.split("_")
+uid = int(parts[1]); gid = int(parts[2]); pos = int(parts[3])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+game = _pull_games.get(uid)
+if not game or game["gid"] != gid:
+await _answer(call, "Игра окончена.", alert=True); return
+if game.get("done"):
+await _answer(call, "Игра окончена.", alert=True); return
+
+if pos == game["correct_pos"]:    
+    game["force"] += game["power"]    
+    options = [0, 1, 2]; options.remove(game["correct_pos"])    
+    game["correct_pos"] = random.choice(options)    
+    await _answer(call, f"+{game['power']}")    
+else:    
+    await _answer(call, "❌ Мимо")    
+
+if game["force"] >= game["target"]:    
+    await _finish_pull_success(call, uid, game)    
+    return    
+try:    
+    await call.message.edit_text(_pull_text(game),    
+                                 reply_markup=_pull_kb(uid, gid).as_markup(),    
+                                 parse_mode="HTML")    
+except Exception: pass
+
+async def _finish_pull_success(call, uid, game):
+game["done"] = True
+_pull_games.pop(uid, None)
+_fish_cooldowns[uid] = int(time.time()) + 15
+
+if game.get("kind") == "box":    
+    box_key = game["box_key"]    
+    box = BOXES[box_key]    
+    slot = await _give(uid, box_key)    
+    text = f"🎉 <b>ПОЙМАЛ ЯЩИК!</b>\n\n{box['emoji']} <b>{box['name']}</b>"    
+    if slot:    
+        text += f"\n📦 В слоте {slot}\nОткрой: <code>использовать предмет {slot}</code>"    
+    else:    
+        text += "\n\n⚠ Инвентарь полон, ящик в pending."    
+    try: await call.message.edit_text(text, parse_mode="HTML")    
+    except Exception: pass    
+    await _answer(call, f"📦 {box['name']}!")    
+    await _count(uid, "fish_boxes")    
+    return    
+
+st = await _state(uid)    
+pond = await _pond(uid)    
+name = game["fish_key"]    
+emoji = game["fish_emoji"]    
+rarity = game["rarity"]    
+price = game["fish_price"]    
+text = (f"🎉 <b>ВЫТАЩИЛ!</b>\n\n"    
+        f"{RARITY_EMOJI.get(rarity, '⚪')} {emoji} <b>{name}</b>\n"    
+        f"💰 {price}🌀  ·  {rarity}")    
+if len(pond) >= st["slots"] and name not in pond:    
+    text += "\n\n⚠ Слотов нет, рыба потеряна."    
+else:    
+    pond[name] = pond.get(name, 0) + 1    
+    await _save_pond(uid, pond)    
+    text += f"\n\n📦 Добавлено в улов ({len(pond)}/{st['slots']})"    
+try: await call.message.edit_text(text, parse_mode="HTML")    
+except Exception: pass    
+await _answer(call, f"🎣 +{name}!")    
+await _count(uid, "fish_caught")    
+fc = await _counter_get(uid, "fish_caught")    
+if fc >= 1: await _try_ach(uid, "fish_1")    
+if fc >= 10: await _try_ach(uid, "fish_10")    
+if fc >= 50: await _try_ach(uid, "fish_50")    
+if fc >= 100: await _try_ach(uid, "fish_100")    
+if fc >= 500: await _try_ach(uid, "fish_500")    
+if rarity == "legendary": await _try_ach(uid, "fish_legendary")    
+if rarity == "mythic": await _try_ach(uid, "fish_mythic")    
+if rarity == "divine": await _try_ach(uid, "fish_divine")
+
+async def count(uid, key):
+v = await get_bot_state(f"cnt{uid}{key}")
+try: cur = int(v) if v else 0
+except Exception: cur = 0
+await set_bot_state(f"cnt{uid}_{key}", str(cur + 1))
+
+async def counter_get(uid, key):
+v = await get_bot_state(f"cnt{uid}_{key}")
+try: return int(v) if v else 0
+except Exception: return 0
+
+async def _try_ach(uid, ach_id):
+return  # ачивки выдаются в bot.py
+
+---- Улучшения ----
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_upg_"))
+async def fish_upg_btn(call: types.CallbackQuery):
+uid = int(call.data.split("_")[2])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+st = await _state(uid)
+bal = await get_balance(uid)
+rod = RODS[st["rod"]]
+next_rod = RODS.get(st["rod"] + 1)
+rod_price = next_rod["price"] if next_rod else None
+slot_price = 5000 + (st["slots"] - 3) * 3000 if st["slots"] < 20 else None
+bait_lvl_price = _bait_lvl_price(st["bait_level"]) if st["bait_level"] < BAIT_MAX_LEVEL else None
+bait_cap_price = _bait_cap_price(st["bait_capacity"]) if st["bait_capacity"] < BAIT_CAPACITY_LEVELS else None
+max_c = _bait_max_count(st["bait_capacity"])
+
+lines = [    
+    f"⬆️ <b>УЛУЧШЕНИЯ</b>",    
+    f"💰 Баланс: {bal}🌀\n",    
+    f"🎣 Удочка: <b>{rod['name']}</b>",    
+    f"   Сила +{rod['power']} · дальность {rod['dist']} · +{int(rod['rare_bonus']*100)}% редкой",    
+    (f"   Следующая: {next_rod['name']} — {rod_price}🌀" if next_rod else "   MAX"),    
+    f"🪱 Уровень приманки: <b>{st['bait_level']}/{BAIT_MAX_LEVEL}</b>",    
+    f"   Клёв −{(st['bait_level']-1)*BAIT_LEVEL_SPEEDUP:.1f} сек",    
+    (f"   Улучшить: {bait_lvl_price}🌀" if bait_lvl_price else "   MAX"),    
+    f"📦 Вместимость приманок: <b>{st['bait_capacity']}/{BAIT_CAPACITY_LEVELS}</b>",    
+    f"   Максимум: {max_c}",    
+    (f"   Улучшить: {bait_cap_price}🌀" if bait_cap_price else "   MAX"),    
+    f"🎒 Слоты улова: <b>{st['slots']}/20</b>",    
+    (f"   Следующий: {slot_price}🌀" if slot_price else "   MAX"),    
+]    
+kb = InlineKeyboardBuilder()    
+if next_rod:    
+    kb.button(text=f"🎣 {next_rod['name']} ({rod_price}🌀)", callback_data=f"fish_buyrod_{uid}")    
+if bait_lvl_price:    
+    kb.button(text=f"🪱 Ур. приманки {st['bait_level']+1} ({bait_lvl_price}🌀)",    
+              callback_data=f"fish_baitlvl_{uid}")    
+if bait_cap_price:    
+    kb.button(text=f"📦 Вместимость {st['bait_capacity']+1} ({bait_cap_price}🌀)",    
+              callback_data=f"fish_baitcap_{uid}")    
+if slot_price:    
+    kb.button(text=f"🎒 +1 слот ({slot_price}🌀)", callback_data=f"fish_buyslot_{uid}")    
+kb.button(text="⬅️ Назад", callback_data=f"fish_menu_{uid}")    
+kb.adjust(1)    
+await _edit(call.message, "\n".join(lines), reply_markup=kb.as_markup(), parse_mode="HTML")    
+await _answer(call)
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_buyrod_"))
+async def fish_buyrod(call: types.CallbackQuery):
+uid = int(call.data.split("_")[2])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+st = await _state(uid)
+next_rod = RODS.get(st["rod"] + 1)
+if not next_rod: await _answer(call, "MAX!", alert=True); return
+price = next_rod["price"]
+if await get_balance(uid) < price:
+await _answer(call, f"❌ Нужно {price}🌀", alert=True); return
+await change_balance(uid, -price)
+st["rod"] += 1
+await _save_state(uid, st)
+await _answer(call, f"✅ {next_rod['name']}", alert=True)
+try: await fish_upg_btn(call)
+except Exception: pass
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_buyslot_"))
+async def fish_buyslot(call: types.CallbackQuery):
+uid = int(call.data.split("_")[2])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+st = await _state(uid)
+if st["slots"] >= 20: await _answer(call, "MAX!", alert=True); return
+price = 5000 + (st["slots"] - 3) * 3000
+if await get_balance(uid) < price: await _answer(call, f"❌ Нужно {price}🌀", alert=True); return
+await change_balance(uid, -price)
+st["slots"] += 1
+await _save_state(uid, st)
+await _answer(call, f"✅ +1 слот! Теперь {st['slots']}", alert=True)
+try: await fish_upg_btn(call)
+except Exception: pass
+
+---- Локации ----
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_locs_"))
+async def fish_locs_btn(call: types.CallbackQuery):
+uid = int(call.data.split("")[2])
+if call.from_user.id != uid: await answer(call, "Не твоё!", alert=True); return
+st = await state(uid)
+bal = await get_balance(uid)
+user_vip = await is_vip(uid)
+lines = [f"🗺️ <b>ЛОКАЦИИ</b>\n", f"💰 Баланс: {bal}🌀\n"]
+kb = InlineKeyboardBuilder()
+for lid, loc in FISH_LOCATIONS.items():
+if loc.get("vip_only") and not user_vip: continue
+unlocked = lid in st["unlocked"] or loc.get("vip_only")
+current = "✅" if lid == st["loc"] else ("🔓" if unlocked else "🔒")
+fish_count = len(FISH_DB.get(lid, []))
+if unlocked:
+lines.append(f"{current} <b>{loc['name']}</b> — {fish_count} видов")
+kb.button(text=f"{current} {loc['name']}", callback_data=f"fish_goto{uid}{lid}")
+else:
+lines.append(f"{current} {loc['name']} — {loc['unlock']}🌀")
+kb.button(text=f"🔒 {loc['name']} ({loc['unlock']}🌀)",
+callback_data=f"fish_unlock{uid}{lid}")
+if not user_vip:
+lines.append("\n👑 VIP-локация 🌠 Затонувший город — только для VIP")
+kb.button(text="⬅️ Назад", callback_data=f"fish_menu{uid}")
+kb.adjust(1)
+await _edit(call.message, "\n".join(lines), reply_markup=kb.as_markup(), parse_mode="HTML")
+await _answer(call)
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_goto_"))
+async def fish_goto(call: types.CallbackQuery):
+parts = call.data.split("_")
+uid = int(parts[2]); lid = int(parts[3])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+st = await _state(uid)
+if FISH_LOCATIONS[lid].get("vip_only"):
+if not await is_vip(uid):
+await _answer(call, "👑 Только для VIP!", alert=True); return
+elif lid not in st["unlocked"]:
+await _answer(call, "Не открыто!", alert=True); return
+st["loc"] = lid
+await _save_state(uid, st)
+await _answer(call, f"📍 {FISH_LOCATIONS[lid]['name']}", alert=True)
+text = await _menu_text(uid)
+await _edit(call.message, text, reply_markup=_menu_kb(uid).as_markup(), parse_mode="HTML")
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_unlock_"))
+async def fish_unlock(call: types.CallbackQuery):
+parts = call.data.split("_")
+uid = int(parts[2]); lid = int(parts[3])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+if FISH_LOCATIONS[lid].get("vip_only"):
+await _answer(call, "👑 Только для VIP!", alert=True); return
+st = await _state(uid)
+if lid in st["unlocked"]: await _answer(call, "Уже открыто!", alert=True); return
+price = FISH_LOCATIONS[lid]["unlock"]
+if await get_balance(uid) < price:
+await _answer(call, f"❌ Нужно {price}🌀", alert=True); return
+await change_balance(uid, -price)
+st["unlocked"].append(lid)
+await _save_state(uid, st)
+await _answer(call, f"🔓 {FISH_LOCATIONS[lid]['name']} открыта!", alert=True)
+try: await fish_locs_btn(call)
+except Exception: pass
+
+@dp.callback_query(lambda c: c.data and c.data.startswith("fish_menu_"))
+async def fish_menu_btn(call: types.CallbackQuery):
+uid = int(call.data.split("_")[2])
+if call.from_user.id != uid: await _answer(call, "Не твоё!", alert=True); return
+text = await _menu_text(uid)
+await _edit(call.message, text, reply_markup=_menu_kb(uid).as_markup(), parse_mode="HTML")
+await _answer(call)
+
+============ ОТКРЫТИЕ ЯЩИКОВ ============
+
+async def try_use_item(message, uid, slot, item_key, now):
+if item_key in BOXES:
+box = BOXES[item_key]
+await remove_item(uid, slot)
+if random.random() < box["item_chance"]:
+pool = [k for k, v in BOX_ITEMS.items() if _is_item_for_box(k, item_key)]
+got = [random.choice(pool) for _ in range(3)]
+added, full = [], []
+for k in got:
+s = await _give(uid, k)
+if s:
+e, n = FISH_ITEM_NAMES[k]
+added.append(f"{e} {n} → слот {s}")
+else:
+full.append(FISH_ITEM_NAMES[k][1])
+text = f"{box['emoji']} <b>{box['name']} открыт!</b>\n\n"
+if added: text += "Получены предметы:\n" + "\n".join("• " + a for a in added)
+if full: text += "\n\n⚠ Не влезли: " + ", ".join(full)
+else:
+pts = random.randint(*box["pts"])
+await change_balance(uid, pts)
+text = f"{box['emoji']} <b>{box['name']} открыт!</b>\n\n💰 +{pts}🌀"
+try:
+if message.chat.type == "private":
+await message.answer(text, parse_mode="HTML")
+else:
+u = message.from_user
+tag = f"@{u.username}" if u.username else (u.first_name or "друг")
+await message.answer(f"👤 {tag}\n{text}", parse_mode="HTML")
+except Exception: pass
+return True
+
+if item_key in BOX_ITEMS:
+emoji, name, effect, params = BOX_ITEMS[item_key]
+await remove_item(uid, slot)
+if effect == "bait_add":
+st = await _state(uid)
+max_c = _bait_max_count(st["bait_capacity"])
+st["bait_count"] = min(max_c, st["bait_count"] + params["amt"])
+await _save_state(uid, st)
+effect_txt = f"🪱 +{params['amt']} приманок (теперь {st['bait_count']}/{max_c})"
+else:
+value = params.get("pct", params.get("amt", 0))
+dur = params.get("dur", 1800)
+existing = await _get_boost(uid, item_key)
+if existing:
+value = existing.get("value", value) + value
+dur = max(dur, int(existing.get("until", 0) - now))
+await _set_boost(uid, item_key, value, dur)
+effect_txt = _effect_text(effect, {"pct": value if "pct" in params else params.get("pct", 0),
+"amt": value if "amt" in params else params.get("amt", 0),
+"dur": dur})
+text = (f"{emoji} <b>{name}</b>\n\n"
+f"✨ <b>Бафф рыбалки:</b>\n{effect_txt}")
+try:
+if message.chat.type == "private":
+await message.answer(text, parse_mode="HTML")
+else:
+u = message.from_user
+tag = f"@{u.username}" if u.username else (u.first_name or "друг")
+await message.answer(f"👤 {tag}\n{text}", parse_mode="HTML")
+except Exception: pass
+return True
+
+return False
+
+def is_item_for_box(item_key, box_key):
+if box_key == "box_wooden": return item_key.startswith("fw")
+if box_key == "box_iron":   return item_key.startswith("fi_")
+if box_key == "box_golden": return item_key.startswith("fg_")
+if box_key == "box_titan":  return item_key.startswith("ft_")
+return False
+
+============ ПУБЛИЧНЫЙ ХЕЛПЕР ДЛЯ ПРОФИЛЯ ============
+
+async def get_fish_stats(uid):
+try:
+st = await _state(uid)
+st = await _apply_bait_autorefill(uid, st)
+await _save_state(uid, st)
+pond = await _pond(uid)
+return {
+"rod": st.get("rod", 1),
+"rod_name": RODS.get(st.get("rod", 1), {}).get("name", "—"),
+"bait_level": st.get("bait_level", 1),
+"bait_count": st.get("bait_count", 0),
+"bait_capacity": st.get("bait_capacity", 1),
+"bait_max": _bait_max_count(st.get("bait_capacity", 1)),
+"slots": st.get("slots", 3),
+"loc": st.get("loc", 1),
+"fish_count": sum(pond.values()),
+"fish_kinds": len(pond),
+}
+except Exception:
+return {"rod": 1, "rod_name": "—", "bait_level": 1, "bait_count": 0,
+"bait_capacity": 1, "bait_max": 10,
+"slots": 3, "loc": 1, "fish_count": 0, "fish_kinds": 0}.
