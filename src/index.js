@@ -1454,6 +1454,12 @@ async function handleGroupAIMessage(message, env, rawText) {
     const webSearch = shouldSearchWeb(rawText, promptText)
       ? await searchInternet(env.AI, promptText)
       : null;
+    if (webSearch && !webSearch.items?.length) {
+      await sendMessage(env.BOT_TOKEN, message.chat.id,
+        senderTag + "\n🔎 Не удалось получить результаты поиска. " +
+        escapeHtml(webSearch.error || "Попробуй повторить запрос позже."));
+      return;
+    }
     const generated = await runChatAIWithProgress(env, message, senderTag, models, history, promptText, {
       displayName: [message.from?.first_name, message.from?.last_name].filter(Boolean).join(" "),
       username: message.from?.username,
