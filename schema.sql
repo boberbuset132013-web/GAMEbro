@@ -17,6 +17,13 @@ CREATE TABLE IF NOT EXISTS users (
   blue_check INTEGER NOT NULL DEFAULT 0,
   backpack_until INTEGER NOT NULL DEFAULT 0,
   rubber_band_until INTEGER NOT NULL DEFAULT 0,
+  chef_buff_until INTEGER NOT NULL DEFAULT 0,
+  work_bonus_until INTEGER NOT NULL DEFAULT 0,
+  work_bonus_amount INTEGER NOT NULL DEFAULT 0,
+  work_flat_until INTEGER NOT NULL DEFAULT 0,
+  work_flat_amount INTEGER NOT NULL DEFAULT 0,
+  shop_discount_until INTEGER NOT NULL DEFAULT 0,
+  shop_discount_pct INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
