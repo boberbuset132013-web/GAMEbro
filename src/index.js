@@ -1,7 +1,7 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
 import { ensureStoreSchema, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
-import { mainMenuKeyboard, normalizeLegacyCallbackData } from "./ui.js";
+import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
 
 const BOT_VERSION = "1.0.0";
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
@@ -44,8 +44,8 @@ const COMMANDS = [
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
   "создатели", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
-  "настройка бота", "включить ии", "выключить ии",
-  "ai_settings", "ai_on", "ai_off",
+  "настройка бота", "настройки бота", "настройка ии", "настройки ии",
+  "включить ии", "выключить ии", "ai_settings", "ai_on", "ai_off",
 ];
 
 export default {
@@ -484,7 +484,7 @@ async function handleUpdate(update, env) {
     : "";
 
   const promoInputCandidate = /^[A-Za-z0-9]{8,20}$/.test(rawText) || lowered === "отмена";
-  const aiSettingsCommand = command === "настройка бота" || command === "ai_settings";
+  const aiSettingsCommand = ["настройка бота", "настройки бота", "настройка ии", "настройки ии", "ai_settings"].includes(command);
   const aiEnableCommand = command === "включить ии" || command === "ai_on";
   const aiDisableCommand = command === "выключить ии" || command === "ai_off";
   const aiAddressed = message.chat.type !== "private" &&
@@ -1296,8 +1296,14 @@ async function getChatAISettings(db, chatId) {
   await db.prepare(
     "INSERT OR IGNORE INTO chat_ai_settings (chat_id, enabled, model_id, agree_mode, updated_at) VALUES (?, 0, ?, 'default', ?)",
   ).bind(id, DEFAULT_CHAT_AI_MODEL, Date.now()).run();
-  return await db.prepare("SELECT enabled, model_id, agree_mode FROM chat_ai_settings WHERE chat_id = ?")
+  const settings = await db.prepare("SELECT enabled, model_id, agree_mode FROM chat_ai_settings WHERE chat_id = ?")
     .bind(id).first();
+  if (!CHAT_AI_MODELS.some((item) => item.id === settings?.model_id)) {
+    await db.prepare("UPDATE chat_ai_settings SET model_id = ?, updated_at = ? WHERE chat_id = ?")
+      .bind(DEFAULT_CHAT_AI_MODEL, Date.now(), id).run();
+    settings.model_id = DEFAULT_CHAT_AI_MODEL;
+  }
+  return settings;
 }
 
 async function showChatAISettings(chat, user, env, messageId=null) {
@@ -1309,13 +1315,13 @@ async function showChatAISettings(chat, user, env, messageId=null) {
   const model = CHAT_AI_MODELS.find((item) => item.id === settings.model_id) || CHAT_AI_MODELS[0];
   const enabled = Number(settings.enabled) === 1;
   const mode = settings.agree_mode === "agree" ? "Всегда соглашается" : "По умолчанию";
-  const button = (label, action) => ({ text: label, callback_data: "gai:" + action });
+  const button = (label, action) => ({ text: label, callback_data: chatAICallbackData(user.id, action) });
   await sendOrEditMessage(env.BOT_TOKEN, chat.id, messageId,
     "⚙️ <b>Настройка ИИ чата</b>\n\n" +
     "Статус: <b>" + (enabled ? "Включён" : "Выключен") + "</b>\n" +
     "Модель: <b>" + escapeHtml(model.label) + "</b>\n" +
     "Поведение: <b>" + mode + "</b>\n\n" +
-    "ИИ отвечает на «бот ...», на команду <code>/ai текст</code> или на ответы на сообщения бота.",
+    "ИИ отвечает на «бот ...», команду <code>/ai@имя_бота текст</code> или на ответы на сообщения GAMEbro.",
     { reply_markup: { inline_keyboard: [
       [button(enabled ? "Выключить ИИ" : "Включить ИИ", enabled ? "toggle_off" : "toggle_on")],
       [button("Выбрать модель (6)", "models")],
@@ -1333,17 +1339,24 @@ async function handleChatAICallback(query, env) {
     return true;
   }
 
-  // Answer immediately so Telegram stops showing a spinning button.
+  const ownedAction = parseChatAICallback(data);
+  if (!ownedAction || String(query.from?.id || "") !== ownedAction.ownerId) {
+    query._gamebroCallbackAnswered = true;
+    await answerMenuCallback(env.BOT_TOKEN, query.id, "Это меню другого игрока или оно устарело.", true);
+    return true;
+  }
+
+  // Acknowledge only after verifying that the clicker owns this settings menu.
   query._gamebroCallbackAnswered = true;
   await answerMenuCallback(env.BOT_TOKEN, query.id, "Проверяю доступ…");
   if (!await isChatAdministrator(env.BOT_TOKEN, chat.id, query.from?.id)) {
-    await sendMessage(env.BOT_TOKEN, chat.id, "Настраивать ИИ могут только администраторы этого чата.");
+    await answerMenuCallback(env.BOT_TOKEN, query.id, "Настраивать ИИ могут только администраторы этого чата.", true);
     return true;
   }
 
   await ensureSchema(env.shop_db);
   const settings = await getChatAISettings(env.shop_db, chat.id);
-  const action = data.slice(4);
+  const action = ownedAction.action;
   if (action === "toggle_on" || action === "toggle_off") {
     await env.shop_db.prepare("UPDATE chat_ai_settings SET enabled = ?, updated_at = ? WHERE chat_id = ?")
       .bind(action === "toggle_on" ? 1 : 0, Date.now(), String(chat.id)).run();
@@ -1355,10 +1368,10 @@ async function handleChatAICallback(query, env) {
     for (let i = 0; i < CHAT_AI_MODELS.length; i += 2) {
       rows.push(CHAT_AI_MODELS.slice(i, i + 2).map((model) => ({
         text: (settings.model_id === model.id ? "✓ " : "") + model.label,
-        callback_data: "gai:model:" + CHAT_AI_MODELS.indexOf(model),
+        callback_data: chatAICallbackData(query.from.id, "model:" + CHAT_AI_MODELS.indexOf(model)),
       })));
     }
-    rows.push([{ text: "⬅️ Назад", callback_data: "gai:back" }]);
+    rows.push([{ text: "⬅️ Назад", callback_data: chatAICallbackData(query.from.id, "back") }]);
     await sendOrEditMessage(env.BOT_TOKEN, chat.id, query.message.message_id, "🧠 <b>Выбери модель Cloudflare Workers AI</b>", {
       reply_markup: { inline_keyboard: rows },
     });
@@ -1389,10 +1402,16 @@ async function handleChatAICallback(query, env) {
 
 async function handleGroupAIMessage(message, env, rawText) {
   const settings = await getChatAISettings(env.shop_db, message.chat.id);
-  if (Number(settings.enabled) !== 1) return;
+  const senderTag = formatGroupSender(message.from);
+  if (Number(settings.enabled) !== 1) {
+    await sendMessage(env.BOT_TOKEN, message.chat.id,
+      senderTag + "\\nИИ сейчас выключен. Администратор чата может включить его командой <code>настройки бота</code>.");
+    return;
+  }
   const model = CHAT_AI_MODELS.find((item) => item.id === settings.model_id);
   if (!env.AI || !model) {
-    await sendMessage(env.BOT_TOKEN, message.chat.id, "Эта модель ИИ недоступна");
+    await sendMessage(env.BOT_TOKEN, message.chat.id,
+      senderTag + "\\nИИ недоступен: проверь привязку Workers AI (AI) и выбранную модель в настройках Worker.");
     return;
   }
   const promptText = rawText
@@ -1421,7 +1440,7 @@ async function handleGroupAIMessage(message, env, rawText) {
       max_tokens: 350,
       temperature: 0.7,
     });
-    const answer = String(result?.response || result?.choices?.[0]?.message?.content || "").trim();
+    const answer = extractAIResponseText(result);
     if (!answer) throw new Error("Cloudflare AI returned an empty response");
     await env.shop_db.prepare(
       "INSERT INTO chat_ai_messages (chat_id, user_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)",
@@ -1432,7 +1451,7 @@ async function handleGroupAIMessage(message, env, rawText) {
     await env.shop_db.prepare(
       "DELETE FROM chat_ai_messages WHERE chat_id = ? AND id NOT IN (SELECT id FROM chat_ai_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 20)",
     ).bind(String(message.chat.id), String(message.chat.id)).run();
-    await sendMessage(env.BOT_TOKEN, message.chat.id, escapeHtml(answer.slice(0, 4000)), {
+    await sendMessage(env.BOT_TOKEN, message.chat.id, senderTag + "\\n" + escapeHtml(answer.slice(0, 4000)), {
       ...(message.message_id ? { reply_to_message_id: message.message_id } : {}),
     });
   } catch (error) {
@@ -1441,8 +1460,40 @@ async function handleGroupAIMessage(message, env, rawText) {
       model: model.id,
       error: error?.message || "Unknown error",
     }));
-    await sendMessage(env.BOT_TOKEN, message.chat.id, "Эта модель ИИ недоступна");
+    await sendMessage(env.BOT_TOKEN, message.chat.id,
+      senderTag + "\\nИИ временно не ответил. Попробуй ещё раз позже; подробность ошибки записана в журнал Worker.");
   }
+}
+
+function extractAIResponseText(result) {
+  const candidates = [
+    result?.response,
+    result?.choices?.[0]?.message?.content,
+    result?.result?.response,
+    result?.output_text,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+    if (Array.isArray(candidate)) {
+      const joined = candidate.map((part) => typeof part === "string" ? part : part?.text || "").join("").trim();
+      if (joined) return joined;
+    }
+  }
+  if (result?.error || (Array.isArray(result?.errors) && result.errors.length)) {
+    throw new Error("Cloudflare AI error: " + JSON.stringify(result.error || result.errors).slice(0, 500));
+  }
+  throw new Error("Cloudflare AI returned an empty or unsupported response");
+}
+
+function formatGroupSender(user) {
+  const id = String(user?.id || "");
+  const name = user?.username
+    ? "@" + escapeHtml(user.username)
+    : escapeHtml([user?.first_name, user?.last_name].filter(Boolean).join(" ") || "Игрок");
+  const href = user?.username
+    ? "https://t.me/" + encodeURIComponent(user.username)
+    : "tg://user?id=" + encodeURIComponent(id);
+  return "👤 <a href=\"" + href + "\">" + name + "</a>";
 }
 
 async function handleMenuCallback(query,env) {
