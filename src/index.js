@@ -1513,7 +1513,7 @@ async function searchInternet(ai, query) {
       title: String(item?.title || item?.name || "Источник").slice(0, 180),
       url: String(item?.url || item?.link || "").slice(0, 1000),
       description: String(item?.description || item?.snippet || item?.content || "").slice(0, 700),
-    })).filter((item) => /^https?:\\/\\//i.test(item.url));
+    })).filter((item) => /^https?:\/\//i.test(item.url));
     return items.length ? { items } : { items: [], error: "Поиск не вернул подходящих страниц." };
   } catch (error) {
     console.warn("GAMEbro web search failed:", error?.message || "Unknown error");
