@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/gamebro-menus-duel-turns-2026-12-07
+      - fix/gamebro-ai-menu-ownership-sender-2026-12-07
   pull_request:
     branches:
       - main
