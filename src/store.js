@@ -148,7 +148,7 @@ export function isStoreMessage(text) {
   const value = String(text || "").trim().toLowerCase();
   return value === "магазин" || value === "/shop" || value === "инвентарь" ||
     value === "снять перк" || value === "снять" ||
-    /^использовать предмет(?:\s+\d+)?$/.test(value);
+    /^использовать предмет(?:\s+\d+)?$/.test(value) || /^\d+\s+\d+$/.test(value);
 }
 
 export async function handleStoreMessage(message, env) {
@@ -159,6 +159,59 @@ export async function handleStoreMessage(message, env) {
   await ensureStoreSchema(env.shop_db);
   const userId = String(message.from.id);
   await ensureStoreUser(env.shop_db, message.from);
+
+  const mirrorSlots = normalized.match(/^(\d+)\s+(\d+)$/);
+  if (mirrorSlots) {
+    const key = "mirror_pending_" + userId;
+    const pending = await env.shop_db.prepare("SELECT value FROM app_state WHERE key = ?").bind(key).first();
+    if (!pending) return false;
+    let state = null;
+    try { state = JSON.parse(pending.value); } catch {}
+    if (!state || Number(state.expiresAt || 0) <= Math.floor(Date.now()/1000)) {
+      await env.shop_db.prepare("DELETE FROM app_state WHERE key = ?").bind(key).run();
+      await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:message.chat.id,text:"⏰ Зеркальная сущность исчезла. Используй зеркало заново."});
+      return true;
+    }
+    const first = Number(mirrorSlots[1]), second = Number(mirrorSlots[2]);
+    if (first === second) {
+      await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:message.chat.id,text:"Укажи два разных слота."});
+      return true;
+    }
+    const capacity = await getCapacity(env.shop_db,userId);
+    if (first < 1 || second < 1 || first > capacity || second > capacity) {
+      await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:message.chat.id,text:"Слоты должны быть от 1 до "+capacity+"."});
+      return true;
+    }
+    const rows = await env.shop_db.prepare("SELECT slot,item_id,uses_left FROM inventory WHERE telegram_id=? AND slot IN (?,?)").bind(userId,first,second).all();
+    const selected = new Map((rows.results||[]).map(row=>[Number(row.slot),row]));
+    const one=selected.get(first), two=selected.get(second);
+    if(!one||!two||one.item_id===two.item_id) {
+      await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:message.chat.id,text:"Оба слота должны содержать разные предметы."});
+      return true;
+    }
+    const user = await getStoreUser(env.shop_db,userId);
+    if(String(user.equipped_item||"")===one.item_id||String(user.equipped_item||"")===two.item_id) {
+      await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:message.chat.id,text:"Нельзя копировать экипированный перк."});
+      return true;
+    }
+    const free = await listFreeSlots(env.shop_db,userId,0);
+    if(free.length<2) {
+      await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:message.chat.id,text:"Нужно минимум 2 свободных слота."});
+      return true;
+    }
+    try {
+      await env.shop_db.batch([
+        env.shop_db.prepare("INSERT INTO inventory (telegram_id,slot,item_id,uses_left) VALUES (?,?,?,?)").bind(userId,free[0],one.item_id,one.item_id==="pills_jar"?5:null),
+        env.shop_db.prepare("INSERT INTO inventory (telegram_id,slot,item_id,uses_left) VALUES (?,?,?,?)").bind(userId,free[1],two.item_id,two.item_id==="pills_jar"?5:null),
+        env.shop_db.prepare("DELETE FROM app_state WHERE key = ?").bind(key),
+      ]);
+    } catch {
+      await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:message.chat.id,text:"Не удалось скопировать предметы. Зеркальная сессия сохранена."});
+      return true;
+    }
+    await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:message.chat.id,text:"🪞 Зеркало скопировало предметы:\n"+itemLabel(one.item_id)+" → слот "+free[0]+"\n"+itemLabel(two.item_id)+" → слот "+free[1]});
+    return true;
+  }
 
   if (normalized === "магазин" || normalized === "/shop") {
     await showPage(env, message.chat.id, userId, "shop", message.editMessageId);
@@ -710,7 +763,13 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     if(!Number(results[0]?.meta?.changes||0))return await replyUseError(env,chatId,fromButton,"Палочка уже использована.");
     return await sendUseResult(env,chatId,fromButton,"🪄 Волшебная палочка сработала:\n• "+itemLabel(rewards[0])+"\n• "+itemLabel(rewards[1]));
   }
-  if (item === "bear" || item === "heart" || item === "tea" || item === "coin" || item === "clover" || item === "mirror") {
+  if (item === "mirror") {
+    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Зеркало уже использовано.");
+    const key = "mirror_pending_" + userId;
+    await db.prepare("INSERT OR REPLACE INTO app_state (key,value) VALUES (?,?)").bind(key,JSON.stringify({expiresAt:now+300})).run();
+    return await sendUseResult(env,chatId,fromButton,"🪞 Зеркальная сущность появилась. Напиши два разных номера слотов через пробел (например: 3 7). У тебя 5 минут. Для отмены напиши «отмена».");
+  }
+  if (item === "bear" || item === "heart" || item === "tea" || item === "coin" || item === "clover") {
     return await replyUseError(env,chatId,fromButton,"Эффект этого предмета был связан с удалёнными режимами старого бота. Предмет сохранён.");
   }
   if (EDIBLE_ITEMS.has(item)) {
