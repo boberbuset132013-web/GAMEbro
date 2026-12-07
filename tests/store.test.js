@@ -1,9 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SHOP_RANDOM_BOXES_ENABLED, isStoreMessage, redeemPromoReward } from "../src/store.js";
+import { SHOP_RANDOM_BOXES_ENABLED, buildShopBoxesText, isStoreMessage, redeemPromoReward } from "../src/store.js";
 
 test("the shop exposes fixed-price products only", () => {
   assert.equal(SHOP_RANDOM_BOXES_ENABLED, false);
+});
+
+test("shop boxes page lists fishing crate milestones and actual rewards", () => {
+  const text = buildShopBoxesText();
+  for (const expected of [
+    "10 рыб — 📦 Деревянный ящик",
+    "25 рыб — 🧱 Железный ящик",
+    "50 рыб — 🥇 Золотой ящик",
+    "100 рыб — 💠 Титановый ящик",
+    "45%",
+    "55%",
+    "65%",
+    "75%",
+    "300–1 200🌀",
+    "15 000–50 000🌀",
+    "использовать предмет N",
+  ]) {
+    assert.ok(text.includes(expected), "missing catalog content: " + expected);
+  }
+  assert.match(text, /не покупаются за очки/);
 });
 
 test("store commands are recognized", () => {
