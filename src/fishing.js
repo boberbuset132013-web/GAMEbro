@@ -336,9 +336,10 @@ async function telegram(token,method,payload) {
 }
 async function sendText(env,chatId,text,keyboard=null,messageId=null) {
   const payload={chat_id:chatId,text,parse_mode:"HTML",disable_web_page_preview:true};
-  if(keyboard) payload.reply_markup={inline_keyboard:keyboard};
   if(messageId) {
+    payload.reply_markup={inline_keyboard:keyboard||[]};
     try { return await telegram(env.BOT_TOKEN,"editMessageText",{...payload,message_id:messageId}); }
+
     catch(error) {
       if(!String(error?.message||"").includes("message is not modified")) throw error;
       return null;
@@ -688,6 +689,7 @@ async function chooseSpot(env,query,userId,castId,spot) {
     blueCheck:Number(user?.blue_check||0)===1,
   });
   if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Заброс обновился. Попробуй ещё раз.",true);
+  await answerCallback(env,query,"Заброс отправлен!");
   return await sendText(env,chatId,
     "🎣 Удочка заброшена!\n📏 Дистанция: <b>"+distance+"</b>\n\n⏳ Ожидаемая поклёвка через <b>"+wait.toFixed(1)+" сек.</b>\nПосле этого у тебя будет <b>3 секунды</b> на подсечку.\n\nНажми кнопку проверки в нужный момент.",
     [[fishButton("❗ Проверить поклёвку",userId,"hook",cast.id)],[backButton(userId)]],messageId);
@@ -712,6 +714,7 @@ async function hookFish(env,query,userId,castId,awardAchievement) {
   if(now>cast.biteUntil) {
     state.cast=null;state.cooldownUntil=now+CAST_COOLDOWN_SECONDS;
     if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Попытка обновилась. Открой рыбалку заново.",true);
+    await answerCallback(env,query,"Окно подсечки закрыто.");
     return await sendText(env,chatId,"💨 <b>Сорвалась!</b>\n\nОкно подсечки закрылось. Кулдаун — 15 секунд.",null,messageId);
   }
   state.cast=null;
@@ -720,6 +723,7 @@ async function hookFish(env,query,userId,castId,awardAchievement) {
     const boxKey=weightedChoice(Object.fromEntries(Object.entries(BOXES).map(([id,box])=>[id,box.dropChance])));
     state.pull=buildPull(state,"box",{boxKey},now);
     if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Заброс обновился. Повтори.",true);
+    await answerCallback(env,query,"Ящик на крючке!");
     return await showPull(env,chatId,userId,state.pull,messageId,"📦 На крючке ящик!");
   }
   const goodChance=Math.min(0.95,Math.max(0,Number(cast.goodChanceBase)||0));
@@ -728,10 +732,12 @@ async function hookFish(env,query,userId,castId,awardAchievement) {
   if(!fish) {
     state.cooldownUntil=now+CAST_COOLDOWN_SECONDS;
     if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Попытка обновилась.",true);
+    await answerCallback(env,query,"В этот раз без улова.");
     return await sendText(env,chatId,"В этом месте ничего не клюнуло. Кулдаун — 15 секунд.",null,messageId);
   }
   state.pull=buildPull(state,"fish",{rarity,fish},now);
   if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Заброс обновился. Повтори.",true);
+  await answerCallback(env,query,"Рыба на крючке!");
   return await showPull(env,chatId,userId,state.pull,messageId,"🐟 Что-то клюнуло!");
 }
 function pullKeyboard(owner,pull) {
@@ -933,7 +939,7 @@ export async function handleFishingCallback(query,env,awardAchievement) {
     return true;
   }
   const chatId=message.chat.id,messageId=message.message_id;
-  await answerCallback(env,query);
+  if(!["spot","hook","pull"].includes(action)) await answerCallback(env,query);
   await ensureFishingSchema(env.shop_db);
   switch(action) {
     case "menu": await fishingMenu(env,chatId,userId,messageId);break;
