@@ -524,7 +524,7 @@ async function handleUpdate(update, env) {
     !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !promoInputCandidate &&
     !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed;
   if (!COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
-      !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !isRouletteMessage(rawText) && !promoInputCandidate &&
+      !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !promoInputCandidate &&
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed && !proactiveCandidate) return;
   await ensureSchema(env.shop_db);
   if (proactiveCandidate) {
