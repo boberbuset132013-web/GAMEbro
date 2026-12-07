@@ -1259,6 +1259,7 @@ async function showGamesMenu(message,user,env) {
   await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,
     "🎮 <b>ИГРЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n\n" +
     "🎲 <b>Кубы</b> — три анимированные кости. Бесплатный бросок; победа приносит 300–400 очков, проигрыш не списывает баланс.\n\n" +
+    "🎣 <b>Рыбалка</b> — 6 водоёмов, 70 видов улова, 10 удочек, прокачка приманки, ящики и продажа рыбы.\n\n" +
     "⚔️ <b>Дуэли</b> — игра с ботом или вызов игрока.",
     keyboard);
 }
