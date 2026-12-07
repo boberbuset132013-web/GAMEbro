@@ -38,7 +38,7 @@ const GROUP_START_ACTIONS = Object.freeze({
   general: { command: "меню", purpose: "открыть главное меню" },
 });
 
-const TELEGRAM_BOT_COMMANDS = Object.freeze([
+export const TELEGRAM_BOT_COMMANDS = Object.freeze([
   { command: "start", description: "Запустить GAMEbro" },
   { command: "help", description: "Список команд" },
   { command: "menu", description: "Главное меню" },
