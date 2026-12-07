@@ -791,7 +791,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,"💾 Скопирован предмет: "+itemLabel(other.item_id)+".");
   }
   if (item === "wand") {
-    const free=await listFreeSlots(db,userId,slot);
+    const free=await listFreeSlots(db,userId,0);
     if(free.length<1)return await replyUseError(env,chatId,fromButton,"🪄 Для волшебной палочки нужно освободить ещё один слот.");
     const pool=Object.keys(CATALOG).filter(id=>!["wand","medallion","lollipop","soda_hat","chef_hat","diamond","backpack","rubber_band","small_gift_box","big_gift_box","mystery_box","iron_box","drinks_box","dimentor_food_set","package_items","t_488","glitch","bear","heart","tea","coin","clover","mirror"].includes(id));
     const rewards=[pool[randomInt(0,pool.length-1)],pool[randomInt(0,pool.length-1)]];
