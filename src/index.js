@@ -2,7 +2,7 @@ import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
 import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
-import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback } from "./ai.js";
+import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState } from "./ai.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 import { handleCubesMessage } from "./cubes.js";
 
@@ -1615,7 +1615,7 @@ async function handleGroupAIMessage(message, env, rawText) {
     return;
   }
 
-  const asksOwnGameState = /(?:баланс|сколько.{0,25}(?:очк|денег|голд)|инвентар|мои предмет|предметы|какие.{0,20}(?:эффект|перки)|мои эффект|активн.{0,15}эффект|что.{0,15}активирова|какой.{0,15}перк)/i.test(promptText);
+  const asksOwnGameState = asksAboutOwnPlayerState(promptText);
   let playerState = "";
   try {
     const history = await getChatAIMemory(env.shop_db, message.chat.id, message.from.id);
