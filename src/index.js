@@ -679,9 +679,13 @@ async function handleWork(message, user, env) {
   const subtotal = reward + perkBonus + medallionBonus + nextWorkBonus + flatWorkBonus;
   const chefBuffActive = Number(player?.chef_buff_until || 0) > nowSeconds;
   const chefBuffBonus = chefBuffActive ? Math.round(subtotal * 0.15) : 0;
-  const totalReward = Math.min(WORK_REWARD_MAX, subtotal + chefBuffBonus);
-  const bonusExplanation = subtotal + chefBuffBonus > WORK_REWARD_MAX
-    ? "\nℹ️ Бонусы учтены в пределах максимальной выплаты 300🌀." : "";
+  // The work action itself pays 100–300 points. Perks and active boosts
+  // are additional bonuses and must never be clipped by the base reward range.
+  const totalReward = Math.trunc(subtotal + chefBuffBonus);
+  const bonusTotal = totalReward - reward;
+  const bonusExplanation = bonusTotal > 0
+    ? "\n🎁 Бонусы от перков и усилений: +" + formatNumber(bonusTotal) + "🌀"
+    : "";
   await db.prepare(
     "UPDATE users SET balance = balance + ?, work_count = work_count + 1, " +
     "work_bonus_amount = CASE WHEN work_bonus_until = ? AND work_bonus_amount = ? AND work_bonus_until > ? THEN 0 ELSE work_bonus_amount END, " +
@@ -704,7 +708,8 @@ async function handleWork(message, user, env) {
     message.chat.id,
     "✅ <b>РАБОТА ЗАСЧИТАНА!</b>\n" +
       "⏳ Следующая работа через <b>" + formatDuration(workCooldown) + "</b>\n" +
-      "💰 Выплата за работу: <b>" + formatNumber(totalReward) + "🌀</b>\n" +
+      "💼 Базовая оплата за работу: <b>" + formatNumber(reward) + "🌀</b>\n" +
+      (bonusTotal > 0 ? "💰 Итого с бонусами: <b>" + formatNumber(totalReward) + "🌀</b>\n" : "") +
       bonusExplanation + "\n" +
       "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>",
   );
@@ -1451,6 +1456,12 @@ async function handleGroupAIMessage(message, env, rawText) {
     const webSearch = shouldSearchWeb(rawText, promptText)
       ? await searchInternet(env.AI, promptText)
       : null;
+    if (webSearch && !webSearch.items?.length) {
+      await sendMessage(env.BOT_TOKEN, message.chat.id,
+        senderTag + "\n🔎 Не удалось получить результаты поиска. " +
+        escapeHtml(webSearch.error || "Попробуй повторить запрос позже."));
+      return;
+    }
     const generated = await runChatAIWithProgress(env, message, senderTag, models, history, promptText, {
       displayName: [message.from?.first_name, message.from?.last_name].filter(Boolean).join(" "),
       username: message.from?.username,
@@ -1494,22 +1505,80 @@ async function searchInternet(ai, query) {
   if (restrictedTopic.test(String(query || "")) && restrictedIntent.test(String(query || ""))) {
     return { items: [], error: "Поиск по этому запросу недоступен. Я могу помочь только с безопасной общей информацией." };
   }
-  if (typeof ai?.websearch !== "function") return { items: [], error: "Web Search API недоступен в текущем Worker runtime." };
-  try {
-    const response = await ai.websearch({ gatewayId: "default", query: String(query || "").slice(0, 1024), limit: 5 });
-    if (!response?.ok) return { items: [], error: "Cloudflare Web Search вернул HTTP " + response.status + "." };
-    const payload = await response.json();
-    const candidates = payload?.results || payload?.items || payload?.data || payload?.web?.results || [];
-    const items = (Array.isArray(candidates) ? candidates : []).slice(0, 5).map((item) => ({
-      title: String(item?.title || item?.name || "Источник").slice(0, 180),
-      url: String(item?.url || item?.link || "").slice(0, 1000),
-      description: String(item?.description || item?.snippet || item?.content || "").slice(0, 700),
-    })).filter((item) => /^https?:\/\//i.test(item.url));
-    return items.length ? { items } : { items: [], error: "Поиск не вернул подходящих страниц." };
-  } catch (error) {
-    console.warn("GAMEbro web search failed:", error?.message || "Unknown error");
-    return { items: [], error: "Поиск не настроен или AI Gateway недоступен. Проверь AI Gateway и доступ к Web Search." };
+  let cloudflareError = "";
+  if (typeof ai?.websearch === "function") {
+    try {
+      const response = await ai.websearch({ gatewayId: "default", query: String(query || "").slice(0, 1024), limit: 5 });
+      if (response?.ok) {
+        const payload = await response.json();
+        const candidates = payload?.results || payload?.items || payload?.data || payload?.web?.results || [];
+        const items = (Array.isArray(candidates) ? candidates : []).slice(0, 5).map((item) => ({
+          title: String(item?.title || item?.name || "Источник").slice(0, 180),
+          url: String(item?.url || item?.link || "").slice(0, 1000),
+          description: String(item?.description || item?.snippet || item?.content || "").slice(0, 700),
+        })).filter((item) => /^https?:\/\//i.test(item.url));
+        if (items.length) return { items };
+      } else {
+        cloudflareError = "Cloudflare Web Search вернул HTTP " + (response?.status || "ошибку") + ".";
+      }
+    } catch (error) {
+      cloudflareError = String(error?.message || "Cloudflare Web Search недоступен.").slice(0, 180);
+    }
+  } else {
+    cloudflareError = "Cloudflare Web Search API недоступен.";
   }
+
+  // Free fallback: DuckDuckGo's HTML results endpoint; no API token is required.
+  try {
+    const fallback = await searchDuckDuckGo(String(query || "").slice(0, 300));
+    if (fallback.length) return { items: fallback };
+  } catch (error) {
+    console.warn("GAMEbro DuckDuckGo fallback failed:", error?.message || "Unknown error");
+  }
+  return { items: [], error: cloudflareError + " Резервный поиск тоже не вернул результаты." };
+}
+
+async function searchDuckDuckGo(query) {
+  const endpoint = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query);
+  const response = await fetch(endpoint, {
+    headers: {
+      "accept": "text/html",
+      "user-agent": "Mozilla/5.0 (compatible; GAMEbroBot/1.0; +https://t.me/)"
+    },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error("DuckDuckGo HTTP " + response.status);
+  const html = await response.text();
+  const results = [];
+  const pattern = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = pattern.exec(html)) && results.length < 5) {
+    let url = decodeSearchHtml(match[1]);
+    if (url.startsWith("//")) url = "https:" + url;
+    try {
+      const parsed = new URL(url);
+      const redirect = parsed.searchParams.get("uddg");
+      if (redirect) url = redirect;
+    } catch {}
+    if (!/^https?:\/\//i.test(url)) continue;
+    const title = decodeSearchHtml(match[2].replace(/<[^>]*>/g, " ")).slice(0, 180);
+    const after = html.slice(pattern.lastIndex, pattern.lastIndex + 1200);
+    const snippetMatch = after.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/[^>]+>/i);
+    const description = snippetMatch
+      ? decodeSearchHtml(snippetMatch[1].replace(/<[^>]*>/g, " ")).slice(0, 700)
+      : "";
+    if (title) results.push({ title, url: url.slice(0, 1000), description });
+  }
+  return results;
+}
+
+function decodeSearchHtml(value) {
+  return String(value || "")
+    .replace(/&amp;/g, "&").replace(/&quot;/g, '"')
+    .replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">").replace(/&nbsp;/g, " ")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/\s+/g, " ").trim();
 }
 
 function formatWebSearchResults(items) {
