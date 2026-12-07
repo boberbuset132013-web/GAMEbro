@@ -38,11 +38,27 @@ const GROUP_START_ACTIONS = Object.freeze({
   general: { command: "меню", purpose: "открыть главное меню" },
 });
 
+export const TELEGRAM_BOT_COMMANDS = Object.freeze([
+  { command: "start", description: "Запустить GAMEbro" },
+  { command: "help", description: "Список команд" },
+  { command: "menu", description: "Главное меню" },
+  { command: "profile", description: "Мой профиль" },
+  { command: "work", description: "Получить игровые очки" },
+  { command: "top", description: "Топ игроков" },
+  { command: "achievements", description: "Достижения" },
+  { command: "creators", description: "Создатели GAMEbro" },
+  { command: "shop", description: "Магазин" },
+  { command: "inventory", description: "Инвентарь" },
+  { command: "ai_settings", description: "Настройки ИИ группы" },
+  { command: "ai_on", description: "Включить ИИ группы" },
+  { command: "ai_off", description: "Выключить ИИ группы" },
+]);
+
 const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
   "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
-  "создатели", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
+  "создатели", "создатель", "creators", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
   "настройка бота", "настройки бота", "настройка ии", "настройки ии", "стереть память",
   "включить ии", "выключить ии", "ai_settings", "ai_on", "ai_off",
@@ -162,6 +178,28 @@ async function setupWebhook(request, env) {
     );
   }
 
+  let commandsSet = false;
+  let commandsError = null;
+  try {
+    const commandsResponse = await fetch(
+      "https://api.telegram.org/bot" + env.BOT_TOKEN + "/setMyCommands",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          commands: TELEGRAM_BOT_COMMANDS,
+          scope: { type: "default" },
+          language_code: "ru",
+        }),
+      },
+    );
+    const commandsResult = await commandsResponse.json();
+    commandsSet = commandsResponse.ok && commandsResult?.ok === true;
+    if (!commandsSet) commandsError = commandsResult?.description || "Telegram rejected setMyCommands.";
+  } catch (error) {
+    commandsError = String(error?.message || "Could not register Telegram commands.").slice(0, 180);
+  }
+
   const infoResponse = await fetch(
     "https://api.telegram.org/bot" + env.BOT_TOKEN + "/getWebhookInfo",
   );
@@ -176,6 +214,9 @@ async function setupWebhook(request, env) {
   return Response.json({
     ok: true,
     webhookSet: true,
+    commandsSet,
+    commandsError,
+    registeredCommands: TELEGRAM_BOT_COMMANDS,
     url: infoResult?.result?.url || webhookUrl,
     pending_update_count: infoResult?.result?.pending_update_count ?? null,
     last_error_message: infoResult?.result?.last_error_message || null,
@@ -520,10 +561,10 @@ async function handleUpdate(update, env) {
     await handleMainMenu(message, message.from, env);
     return;
   }
-  if (command === "создатели") {
+  if (command === "создатели" || command === "создатель" || command === "creators") {
     await awardAchievement(env, message.from.id, "creators", message.chat.id);
     const creatorLink = '<a href="https://t.me/' + CREATOR_USERNAME + '">@' + CREATOR_USERNAME + "</a>";
-    await sendMessage(env.BOT_TOKEN, message.chat.id, "👑 <b>Создатель GAMEbro</b>\n👤 " + creatorLink);
+    await sendMessage(env.BOT_TOKEN, message.chat.id, "👑 <b>Создатели GAMEbro</b>\n👤 Создатель бота: " + creatorLink);
     return;
   }
   if (command === "ачивки" || command === "ачивка" || command === "достижения") {
@@ -548,7 +589,7 @@ async function handleUpdate(update, env) {
   }
 }
 
-function normalizeCommand(raw) {
+export function normalizeCommand(raw) {
   return raw
     .trim()
     .toLowerCase()
