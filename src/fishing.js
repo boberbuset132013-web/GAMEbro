@@ -347,6 +347,7 @@ async function sendText(env,chatId,text,keyboard=null,messageId=null) {
   return await telegram(env.BOT_TOKEN,"sendMessage",payload);
 }
 async function answerCallback(env,query,text="",alert=false) {
+  if(query._gamebroCallbackAnswered) return;
   query._gamebroCallbackAnswered=true;
   try {
     await telegram(env.BOT_TOKEN,"answerCallbackQuery",{
@@ -860,7 +861,7 @@ async function handleFishingInventoryItem(db,userId,slot,itemId) {
       statements.push(db.prepare("UPDATE fishing_players SET state_json=?,revision=revision+1,updated_at=? WHERE telegram_id=? AND revision=? AND changes()>0")
         .bind(JSON.stringify(state),now,String(userId),player.revision));
       for(let index=0;index<granted.length;index+=1) {
-        statements.push(db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,?,? WHERE changes()>0")
+        statements.push(db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE changes()>0")
           .bind(String(userId),free[index],granted[index],null));
       }
       resultText="🎁 <b>"+escapeHtml(box.name)+" открыт!</b>\n\nПолучены предметы:\n"+
