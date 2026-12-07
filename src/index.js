@@ -740,7 +740,15 @@ async function handleProfile(message, user, env) {
 
   const displayName = escapeHtml(row.display_name || user.first_name || "Игрок");
   const username = user.username ? "@" + escapeHtml(user.username) : "username не указан";
-  const equipped = row.equipped_item ? escapeHtml(row.equipped_item) : "нет";
+  const perkNames = {
+    medallion: "🏅 Медальон",
+    lollipop: "🍭 Леденец",
+    soda_hat: "🧢 Шапка",
+    chef_hat: "👨‍🍳 Повар",
+  };
+  const equipped = row.equipped_item
+    ? (perkNames[row.equipped_item] || escapeHtml(row.equipped_item))
+    : "нет";
   const description = row.description ? escapeHtml(row.description) : "Описание пока не добавлено";
   const now = Math.floor(Date.now() / 1000);
   const vipStatus = Number(row.vip_permanent || 0) === 1
