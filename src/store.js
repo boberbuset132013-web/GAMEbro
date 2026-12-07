@@ -783,7 +783,7 @@ function itemLabel(itemId) {
 export async function redeemPromoReward(db, userId, code, now = Math.floor(Date.now() / 1000)) {
   const normalized = String(code || "").trim().toUpperCase();
   const promo = await db.prepare(
-    "SELECT reward_item, expires_at FROM promo_codes WHERE code = ?",
+    "SELECT reward_item, expires_at FROM promo_codes WHERE UPPER(code) = ?",
   ).bind(normalized).first();
 
   if (!promo) return { ok: false, reason: "not_found", message: "Промокод не найден." };
@@ -810,7 +810,7 @@ export async function redeemPromoReward(db, userId, code, now = Math.floor(Date.
 
   const inserted = await db.prepare(
     "INSERT OR IGNORE INTO promo_redemptions (code, telegram_id, redeemed_at) " +
-    "SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM promo_codes WHERE code = ? AND expires_at > ?)",
+    "SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM promo_codes WHERE UPPER(code) = ? AND expires_at > ?)",
   ).bind(normalized, userId, now, normalized, now).run();
 
   if (Number(inserted.meta?.changes || 0) === 0) {
