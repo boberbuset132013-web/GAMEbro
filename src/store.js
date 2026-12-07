@@ -364,6 +364,73 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
   }
 }
 
+async function buyLegacyBox(db, userId, sku) {
+  const product = BOX_PRODUCTS[sku];
+  const slot = await firstFreeSlot(db, userId);
+  if (!slot) return { ok:false, message:"Инвентарь полон. Освободи слот перед покупкой.", page:"inventory" };
+  const results = await db.batch([
+    db.prepare("UPDATE users SET balance = balance - ? WHERE telegram_id = ? AND balance >= ?").bind(product.price,userId,product.price),
+    db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE changes() > 0").bind(userId,slot,product.itemId),
+  ]);
+  if (!Number(results[0]?.meta?.changes||0) || !Number(results[1]?.meta?.changes||0))
+    return {ok:false,message:"Не хватает очков или инвентарь изменился. Баланс не списан.",page:"shop"};
+  return {ok:true,message:"Куплено: "+product.title+" → слот "+slot+". Открой его кнопкой «Использовать».",page:"inventory"};
+}
+
+function randomInt(min,max) { return Math.floor(Math.random()*(max-min+1))+min; }
+function pickWeighted(entries) {
+  let roll=Math.random()*entries.reduce((sum,entry)=>sum+entry[1],0);
+  for(const [value,weight] of entries){roll-=weight;if(roll<0)return value;}
+  return entries[entries.length-1][0];
+}
+function rollLegacyBox(sku) {
+  if(sku==="small_gift"||sku==="big_gift"){
+    const small=sku==="small_gift";
+    const reward=pickWeighted(small
+      ? [["points",32],["bear",14],["coffee",14],["chocolate",11],["lemonade",9],["coin",6],["flashka",5],["energy",5],["clover",4]]
+      : [["points",28],["tea",12],["beer",11],["pistol",10],["lemonade",12],["coin",7],["flashka",6],["energy",8],["clover",6]]);
+    return reward==="points"
+      ? {points:randomInt(small?500:3800,small?900:5900),items:[]}
+      : {points:0,items:[reward]};
+  }
+  const pool=sku==="mystery_box"?MYSTERY_POOL:sku==="iron_box"?IRON_BOX_POOL:sku==="drinks_box"?DRINKS_POOL:null;
+  if(pool)return {points:0,items:Array.from({length:3},()=>pool[randomInt(0,pool.length-1)])};
+  if(sku==="dimentor_food_set")return {points:0,items:Array.from({length:3},()=>pickWeighted(DIMENTOR_FOOD_WEIGHTS))};
+  return null;
+}
+async function listFreeSlots(db,userId,exceptSlot) {
+  const capacity=await getCapacity(db,userId);
+  const rows=await db.prepare("SELECT slot FROM inventory WHERE telegram_id = ? ORDER BY slot").bind(userId).all();
+  const occupied=new Set((rows.results||[]).map(row=>Number(row.slot)));
+  occupied.delete(Number(exceptSlot));
+  const free=[];for(let slot=1;slot<=capacity;slot++)if(!occupied.has(slot))free.push(slot);
+  return free;
+}
+async function openLegacyBox(env,userId,slot,itemId) {
+  const db=env.shop_db,sku=BOX_ITEM_TO_SKU[itemId],roll=rollLegacyBox(sku);
+  if(!roll)return {ok:false,message:"Неизвестный набор."};
+  const free=await listFreeSlots(db,userId,slot),needed=roll.items.length;
+  if(free.length+1<needed)return {ok:false,message:"Для открытия нужно "+needed+" слота с учётом самого набора. Освободи место и попробуй снова."};
+  const targetSlots=[slot,...free].slice(0,needed);
+  const statements=[db.prepare("DELETE FROM inventory WHERE telegram_id = ? AND slot = ? AND item_id = ?").bind(userId,slot,itemId)];
+  if(roll.points>0) statements.push(db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ? AND changes() > 0").bind(roll.points,userId));
+  else for(let i=0;i<roll.items.length;i++){
+    const rewardItem=roll.items[i],uses=rewardItem==="pills_jar"?5:null;
+    statements.push(db.prepare("INSERT INTO inventory (telegram_id,slot,item_id,uses_left) SELECT ?,?,?,? WHERE changes() > 0").bind(userId,targetSlots[i],rewardItem,uses));
+  }
+  try{
+    const results=await db.batch(statements);
+    if(!Number(results[0]?.meta?.changes||0))return {ok:false,message:"Набор уже открыт или не найден."};
+    if(roll.points>0&&!Number(results[1]?.meta?.changes||0))return {ok:false,message:"Не удалось выдать награду."};
+  }catch(error){
+    console.error("Legacy box opening failed:",error?.message||"Unknown error");
+    return {ok:false,message:"Не удалось открыть набор. Он сохранён, очки не списаны."};
+  }
+  return roll.points>0
+    ? {ok:true,message:"🎉 В наборе было "+formatNumber(roll.points)+"🌀. Награда зачислена."}
+    : {ok:true,message:"🎉 Набор открыт!\n"+roll.items.map((id,i)=>(i+1)+". "+itemLabel(id)).join("\n")};
+}
+
 async function buyProduct(db, userId, sku) {
   const pointProduct = POINT_PRODUCTS[sku];
   if (pointProduct) {
@@ -377,6 +444,7 @@ async function buyProduct(db, userId, sku) {
     return { ok: true, message: "Куплено: +" + pointProduct.bits / 10 + " голды.", page: "shop" };
   }
 
+  if (BOX_PRODUCTS[sku]) return await buyLegacyBox(db,userId,sku);
   const product = GOLD_PRODUCTS[sku];
   if (!product) return { ok: false, message: "Товар не найден.", page: "shop" };
   if (product.available === false) return { ok: false, message: "Этот предмет временно отключён.", page: "shop" };
@@ -451,6 +519,26 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   const item = row.item_id;
   const user = await getStoreUser(db, userId);
   const now = Math.floor(Date.now() / 1000);
+
+  if (BOX_ITEM_TO_SKU[item]) {
+    const result = await openLegacyBox(env,userId,slot,item);
+    if (!result.ok) return await replyUseError(env,chatId,fromButton,result.message);
+    if (!fromButton) await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:chatId,text:result.message});
+    return result.message;
+  }
+  if (EDIBLE_ITEMS.has(item)) {
+    if (String(user.equipped_item||"") !== "chef_hat")
+      return await replyUseError(env,chatId,fromButton,"Чтобы применить еду, сначала экипируй перк «Повар».");
+    const results=await db.batch([
+      db.prepare("DELETE FROM inventory WHERE telegram_id = ? AND slot = ? AND item_id = ?").bind(userId,slot,item),
+      db.prepare("UPDATE users SET balance = balance + 50, chef_buff_until = MAX(chef_buff_until, ?) + 600 WHERE telegram_id = ? AND changes() > 0").bind(now,userId),
+    ]);
+    if(!Number(results[0]?.meta?.changes||0))return await replyUseError(env,chatId,fromButton,"Предмет уже использован или отсутствует.");
+    if(!Number(results[1]?.meta?.changes||0))return await replyUseError(env,chatId,fromButton,"Не удалось активировать еду.");
+    const message="👨‍🍳 Еда применена: +50🌀 и +15% к выплатам за работу на 10 минут.";
+    if(!fromButton)await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:chatId,text:message});
+    return message;
+  }
 
   if (CATALOG[item]?.description && CATALOG[item].description.startsWith("+7 слотов")) {
     if (Number(user.backpack_until || 0) > now) {
