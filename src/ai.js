@@ -85,7 +85,7 @@ export function selectChatAIModels(modelId, promptText = "") {
 
 export function asksAboutOwnPlayerState(promptText) {
   const question = String(promptText || "").toLowerCase().replace(/ё/g, "е");
-  const asksAboutSomeoneElse = /@\w+|\b(?:он|она|они|его|ее|их|него|неё|них|игрока|пользователя|создателя|админа|другого|другой|чужой|чужого)\b/i.test(question);
+  const asksAboutSomeoneElse = /@[\p{L}\p{N}_]+|(?:^|[^\p{L}\p{N}_])(?:он|она|они|его|ее|их|него|неё|них|игрока|пользователя|создателя|админа|другого|другой|чужой|чужого)(?:$|[^\p{L}\p{N}_])/iu.test(question);
   if (asksAboutSomeoneElse) return false;
 
   const asksBalance = /баланс|сколько.{0,30}(?:у меня|мне).{0,20}(?:очк|денег|голд)|сколько.{0,25}(?:очк|денег|голд).{0,20}(?:у меня|мне)/i.test(question);
@@ -96,7 +96,7 @@ export function asksAboutOwnPlayerState(promptText) {
 
 export function buildPlayerStateFallback(promptText, playerState) {
   const question = String(promptText || "");
-  if (/@\w+|\b(?:он|она|они|его|ее|их|него|неё|них|игрока|пользователя|создателя|админа|другого|другой|чужой|чужого)\b/i.test(question)) return null;
+  if (/@[\p{L}\p{N}_]+|(?:^|[^\p{L}\p{N}_])(?:он|она|они|его|ее|их|него|неё|них|игрока|пользователя|создателя|админа|другого|другой|чужой|чужого)(?:$|[^\p{L}\p{N}_])/iu.test(question)) return null;
   if (/(?:норм|обыч|стандарт).{0,25}баланс|баланс.{0,25}(?:норм|обыч|стандарт)/i.test(question)) {
     return "Фиксированной нормы баланса нет: он зависит от активности и покупок. За одну работу начисляется базово 100–300🌀, а бонусы от перков и усилений добавляются сверху.";
   }
