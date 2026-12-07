@@ -1,3 +1,4 @@
+import { useFishingInventoryItem, fishingItemLabel } from "./fishing.js";
 const POINT_PRODUCTS = {
   gold_bit: { title: "0.1 голды", price: 1000, bits: 1 },
   gold: { title: "1.0 голды", price: 10000, bits: 10 },
@@ -7,9 +8,7 @@ const POINT_PRODUCTS = {
 const GOLD_PRODUCTS = {
   vip: { title: "VIP", price: 1200, permanent: true },
   blue_check: { title: "Синяя галочка", price: 5000 },
-  diamond: { title: "Алмаз", price: 35, item: true },
   rubber_band: { title: "Резинка", price: 30, item: true, available: false },
-  backpack: { title: "Рюкзак", price: 20, item: true },
   medallion: { title: "Медальон", price: 15, item: true, perk: true },
   lollipop: { title: "Леденец", price: 25, item: true, perk: true },
   soda_hat: { title: "Шапка", price: 38, item: true, perk: true },
@@ -559,6 +558,8 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   }
 
   const item = row.item_id;
+  const fishingResult = await useFishingInventoryItem(db, userId, slot, item);
+  if (fishingResult !== null) return await sendUseResult(env, chatId, fromButton, fishingResult);
   const user = await getStoreUser(db, userId);
   const now = Math.floor(Date.now() / 1000);
 
@@ -777,6 +778,8 @@ async function firstFreeSlot(db, userId) {
 function itemLabel(itemId) {
   const item = CATALOG[itemId];
   if (item) return item.emoji + " " + item.title;
+  const fishingLabel = fishingItemLabel(itemId);
+  if (fishingLabel) return fishingLabel;
   return "📦 " + String(itemId).replace(/_/g, " ");
 }
 
