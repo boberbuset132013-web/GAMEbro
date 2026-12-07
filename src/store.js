@@ -1,4 +1,4 @@
-import { useFishingInventoryItem, fishingItemLabel } from "./fishing.js";
+import { BOXES, useFishingInventoryItem, fishingItemLabel } from "./fishing.js";
 const POINT_PRODUCTS = {
   gold_bit: { title: "0.1 голды", price: 1000, bits: 1 },
   gold: { title: "1.0 голды", price: 10000, bits: 10 },
@@ -62,6 +62,35 @@ const PROMO_ELIGIBLE_ITEMS = new Set(["bear", "coffee", "tea", "chocolate", "lem
 const EDIBLE_ITEMS = new Set(["chocolate","lemonade","coffee","tea","milkshake","dimentor_tea","dimentor_burger","dimentor_sandwich","dimentor_lunch","dimentor_coffee","dimentor_chocolate","spaghetti"]);
 
 export const SHOP_RANDOM_BOXES_ENABLED = false;
+
+const FISHING_BOX_MILESTONES = Object.freeze([
+  [10, "box_wooden"],
+  [25, "box_iron"],
+  [50, "box_golden"],
+  [100, "box_titan"],
+]);
+
+export function buildShopBoxesText() {
+  const milestoneLines = FISHING_BOX_MILESTONES.map(([count, id]) => {
+    const box = BOXES[id];
+    return count + " рыб — " + box.emoji + " " + box.name;
+  });
+  const boxLines = Object.values(BOXES).map((box) => {
+    const chance = Math.round(box.itemChance * 100);
+    return box.emoji + " <b>" + box.name + "</b> (" + box.rarity + ")\\n" +
+      "Шанс получить 3 случайных рыболовных предмета: " + chance + "%\\n" +
+      "Иначе награда: " + formatNumber(box.points[0]) + "–" + formatNumber(box.points[1]) + "🌀";
+  });
+  return [
+    "📦 <b>НАБОРЫ И ЯЩИКИ</b>",
+    "Рыболовные ящики не покупаются за очки — они выдаются за количество пойманной рыбы:",
+    milestoneLines.join("\\n"),
+    "",
+    boxLines.join("\\n\\n"),
+    "",
+    "Забери полученный ящик в меню рыбалки. После выдачи в инвентарь открой его командой <code>использовать предмет N</code>.",
+  ].join("\\n\\n");
+}
 
 const BASE_SLOTS = 20;
 const VIP_EXTRA_SLOTS = 10;
@@ -333,6 +362,14 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
       [btn("Снять экипировку", "gb:unequip:" + userId)],
       [btn("📋 Главное меню", "gm:" + userId + ":home")],
     ];
+  } else if (page === "boxes") {
+    text = buildShopBoxesText();
+    keyboard = [
+      [btn("🎣 Открыть рыбалку", "gm:" + userId + ":fishing")],
+      [btn("🎒 Инвентарь", pageData(userId, "inventory"))],
+      [btn("⬅️ Магазин", pageData(userId, "shop"))],
+      [btn("📋 Главное меню", "gm:" + userId + ":home")],
+    ];
   } else if (page === "inventory") {
     const rows = await db.prepare(
       "SELECT slot, item_id, uses_left, expires_at FROM inventory WHERE telegram_id = ? ORDER BY slot",
@@ -368,13 +405,14 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
       "💰 <b>Обмен очков на голду</b>\n" +
       "0,1 голды — 1 000🌀\n1 голда — 10 000🌀\n10 голды — 100 000🌀\n\n" +
       "👑 VIP — 120 голды\n☑️ Синяя галочка — 500 голды\n\n" +
-      "📦 Покупай подарки, ящики и комплекты ниже. Состав и шансы смотри в «Наборы и ящики».";
+      "🎣 Рыболовные ящики выдаются за прогресс улова. Состав и награды смотри в «Наборы и ящики».";
     keyboard = [
       [btn("💰 +0,1 голды (1 000)", buyData(userId, "gold_bit"))],
       [btn("💰 +1 голда (10 000)", buyData(userId, "gold"))],
       [btn("💰 +10 голды (100 000)", buyData(userId, "gold10"))],
       [btn("👑 VIP (120 голды)", buyData(userId, "vip"))],
       [btn("☑️ Синяя галочка (500 голды)", buyData(userId, "blue_check"))],
+      [btn("📦 Наборы и ящики", pageData(userId, "boxes"))],
       [btn("💎 Алмаз (3,5)", buyData(userId, "diamond")), btn("🎒 Рюкзак (2,0)", buyData(userId, "backpack"))],
       [btn("🏅 Перки", pageData(userId, "perks"))],
       [btn("🎒 Инвентарь", pageData(userId, "inventory"))],
