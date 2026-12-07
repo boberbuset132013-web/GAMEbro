@@ -374,15 +374,19 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
 
 async function buyLegacyBox(db, userId, sku) {
   const product = BOX_PRODUCTS[sku];
+  const user = await getStoreUser(db,userId);
+  const now = Math.floor(Date.now()/1000);
+  const discounted = Number(user.shop_discount_until||0)>now && Number(user.shop_discount_pct||0)>0;
+  const price = discounted ? Math.max(1,Math.floor(product.price*(100-Number(user.shop_discount_pct))/100)) : product.price;
   const slot = await firstFreeSlot(db, userId);
   if (!slot) return { ok:false, message:"Инвентарь полон. Освободи слот перед покупкой.", page:"inventory" };
   const results = await db.batch([
-    db.prepare("UPDATE users SET balance = balance - ? WHERE telegram_id = ? AND balance >= ?").bind(product.price,userId,product.price),
+    db.prepare("UPDATE users SET balance = balance - ? WHERE telegram_id = ? AND balance >= ?").bind(price,userId,price),
     db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE changes() > 0").bind(userId,slot,product.itemId),
   ]);
   if (!Number(results[0]?.meta?.changes||0) || !Number(results[1]?.meta?.changes||0))
     return {ok:false,message:"Не хватает очков или инвентарь изменился. Баланс не списан.",page:"shop"};
-  return {ok:true,message:"Куплено: "+product.title+" → слот "+slot+". Открой его кнопкой «Использовать».",page:"inventory"};
+  return {ok:true,message:"Куплено: "+product.title+" за "+formatNumber(price)+"🌀"+(discounted?" (скидка "+Number(user.shop_discount_pct)+"%)":"")+" → слот "+slot+". Открой его кнопкой «Использовать».",page:"inventory"};
 }
 
 function randomInt(min,max) { return Math.floor(Math.random()*(max-min+1))+min; }
@@ -578,7 +582,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return "Неверный номер слота.";
   }
   const db = env.shop_db;
-  const row = await db.prepare("SELECT item_id FROM inventory WHERE telegram_id = ? AND slot = ?")
+  const row = await db.prepare("SELECT item_id, uses_left FROM inventory WHERE telegram_id = ? AND slot = ?")
     .bind(userId, slot).first();
   if (!row) {
     if (!fromButton) await sendTelegram(env.BOT_TOKEN, "sendMessage", { chat_id: chatId, text: "В этом слоте нет предмета." });
@@ -599,8 +603,8 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     const changed = await db.prepare("UPDATE inventory SET uses_left = COALESCE(uses_left,5)-1 WHERE telegram_id = ? AND slot = ? AND item_id = ? AND COALESCE(uses_left,5)>0").bind(userId,slot,item).run();
     if (!Number(changed.meta?.changes||0)) return await replyUseError(env,chatId,fromButton,"Банка таблеток пуста.");
     await db.prepare("DELETE FROM inventory WHERE telegram_id = ? AND slot = ? AND item_id = ? AND uses_left <= 0").bind(userId,slot,item).run();
-    await reduceWorkCooldown(db,userId,10*60);
-    return await sendUseResult(env,chatId,fromButton,"💊 Таймер работы сокращён на 10 минут. Осталось использований: "+Math.max(0,Number(row.uses_left ?? 5)-1)+"/5.");
+    const reduced = await reduceWorkCooldown(db,userId,10*60);
+    return await sendUseResult(env,chatId,fromButton,(reduced?"💊 Таймер работы сокращён на 10 минут.":"💊 Активного таймера работы не было.")+" Осталось использований: "+Math.max(0,Number(row.uses_left ?? 5)-1)+"/5.");
   }
   if (item === "suspicious_eye") {
     const changed = await db.prepare("UPDATE inventory SET item_id = 'glasses', uses_left = NULL WHERE telegram_id = ? AND slot = ? AND item_id = ?").bind(userId,slot,item).run();
@@ -638,13 +642,17 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,"☕ Таймер работы сокращён на 5 минут.");
   }
   if (item === "beer" || item === "milkshake" || item === "chocolate" || item === "lemonade") {
+    if (item === "beer") {
+      const cooldown = await effectiveWorkCooldown(db,userId);
+      const last = await db.prepare("SELECT last_work_at FROM users WHERE telegram_id=?").bind(userId).first();
+      if (Number(last?.last_work_at||0)+cooldown>Date.now()) return await replyUseError(env,chatId,fromButton,"🍺 Сначала дождись, пока работа станет доступна. Пиво сохранено.");
+    }
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     const config = item==="beer" ? [150,15*60,0] : item==="milkshake" ? [70,15*60,8*60] : item==="chocolate" ? [25,5*60,0] : [15,10*60,6*60];
     if(config[2])await reduceWorkCooldown(db,userId,config[2]);
     await setFlatWorkBonus(db,userId,config[0],config[1]);
-    const chef = await applyChefHatEffect(db,userId,now);
     const labels={beer:"🍺 +150🌀 к работе на 15 минут.",milkshake:"🥛 −8 минут к работе и +70🌀 к работе на 15 минут.",chocolate:"🍫 +25🌀 к работе на 5 минут.",lemonade:"🥤 −6 минут к работе и +15🌀 к работе на 10 минут."};
-    return await sendUseResult(env,chatId,fromButton,labels[item]+(chef?"\n👨‍🍳 Повар: +50🌀 и +15% к выплатам на 10 минут.":""));
+    return await sendUseResult(env,chatId,fromButton,labels[item]);
   }
   if (item === "dimentor_burger" || item === "dimentor_sandwich" || item === "dimentor_lunch" || item === "dimentor_coffee" || item === "dimentor_chocolate" || item === "dimentor_tea") {
     if(item==="dimentor_sandwich" && !await hasOwnedPerk(db,userId,"chef_hat"))
@@ -657,7 +665,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     if(item==="dimentor_coffee"){await reduceWorkCooldown(db,userId,25*60);message="☕ Таймер работы сокращён на 25 минут.";}
     if(item==="dimentor_chocolate"){await setNextWorkBonus(db,userId,1000,15*60);message="🍫 +1 000🌀 к следующей работе на 15 минут.";}
     if(item==="dimentor_tea"){await reduceWorkCooldown(db,userId,8*60);message="🍵 Таймер работы сокращён на 8 минут.";}
-    const chef=await applyChefHatEffect(db,userId,now);
+    const chef = item === "dimentor_tea" ? false : await applyChefHatEffect(db,userId,now);
     return await sendUseResult(env,chatId,fromButton,message+(chef?"\n👨‍🍳 Повар: +50🌀 и +15% к выплатам на 10 минут.":""));
   }
   if (item === "spaghetti") {
@@ -706,9 +714,10 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await replyUseError(env,chatId,fromButton,"Эффект этого предмета был связан с удалёнными режимами старого бота. Предмет сохранён.");
   }
   if (EDIBLE_ITEMS.has(item)) {
-    const chef = await applyChefHatEffect(db,userId,now);
-    if (!chef) return await replyUseError(env,chatId,fromButton,"Эффект этого продукта не подключён к текущим режимам. Предмет сохранён.");
+    if (!await hasOwnedPerk(db,userId,"chef_hat") || String(user.equipped_item||"")!=="chef_hat")
+      return await replyUseError(env,chatId,fromButton,"Эффект этого продукта не подключён к текущим режимам. Предмет сохранён.");
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
+    await applyChefHatEffect(db,userId,now);
     return await sendUseResult(env,chatId,fromButton,"👨‍🍳 Повар: +50🌀 и +15% к выплатам за работу на 10 минут.");
   }
 
