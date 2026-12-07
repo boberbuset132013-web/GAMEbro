@@ -444,12 +444,19 @@ async function buyLegacyBox(db, userId, sku) {
   const price = discounted ? Math.max(1,Math.floor(product.price*(100-Number(user.shop_discount_pct))/100)) : product.price;
   const slot = await firstFreeSlot(db, userId);
   if (!slot) return { ok:false, message:"Инвентарь полон. Освободи слот перед покупкой.", page:"inventory" };
-  const results = await db.batch([
-    db.prepare("UPDATE users SET balance = balance - ? WHERE telegram_id = ? AND balance >= ?").bind(price,userId,price),
-    db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE changes() > 0").bind(userId,slot,product.itemId),
-  ]);
-  if (!Number(results[0]?.meta?.changes||0) || !Number(results[1]?.meta?.changes||0))
-    return {ok:false,message:"Не хватает очков или инвентарь изменился. Баланс не списан.",page:"shop"};
+  try {
+    const results = await db.batch([
+      db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE telegram_id=? AND balance>=?)".replace("?,?,?,?","?,?,?"))
+        .bind(userId,slot,product.itemId,userId,price),
+      db.prepare("UPDATE users SET balance = balance - ? WHERE telegram_id = ? AND balance >= ? AND changes() > 0")
+        .bind(price,userId,price),
+    ]);
+    if (!Number(results[0]?.meta?.changes||0) || !Number(results[1]?.meta?.changes||0))
+      return {ok:false,message:"Не хватает очков. Баланс не списан.",page:"shop"};
+  } catch (error) {
+    console.error("Box purchase failed:",error?.message||"Unknown error");
+    return {ok:false,message:"Покупка не прошла. Баланс не списан.",page:"shop"};
+  }
   return {ok:true,message:"Куплено: "+product.title+" за "+formatNumber(price)+"🌀"+(discounted?" (скидка "+Number(user.shop_discount_pct)+"%)":"")+" → слот "+slot+". Открой его кнопкой «Использовать».",page:"inventory"};
 }
 
@@ -493,26 +500,33 @@ async function listFreeSlots(db,userId,exceptSlot) {
 async function openLegacyBox(env,userId,slot,itemId) {
   const db=env.shop_db,sku=BOX_ITEM_TO_SKU[itemId],roll=rollLegacyBox(sku);
   if(!roll)return {ok:false,message:"Неизвестный набор."};
-  const free=await listFreeSlots(db,userId,slot),needed=roll.items.length;
-  if(free.length+1<needed)return {ok:false,message:"Для открытия нужно "+needed+" слота с учётом самого набора. Освободи место и попробуй снова."};
-  const targetSlots=[slot,...free].slice(0,needed);
-  const statements=[db.prepare("DELETE FROM inventory WHERE telegram_id = ? AND slot = ? AND item_id = ?").bind(userId,slot,itemId)];
-  if(roll.points>0) statements.push(db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ? AND changes() > 0").bind(roll.points,userId));
-  else for(let i=0;i<roll.items.length;i++){
-    const rewardItem=roll.items[i],uses=rewardItem==="pills_jar"?5:null;
-    statements.push(db.prepare("INSERT INTO inventory (telegram_id,slot,item_id,uses_left) SELECT ?,?,?,? WHERE changes() > 0").bind(userId,targetSlots[i],rewardItem,uses));
-  }
-  try{
+  try {
+    if (roll.points > 0) {
+      const results=await db.batch([
+        db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=? AND EXISTS (SELECT 1 FROM inventory WHERE telegram_id=? AND slot=? AND item_id=?)").bind(roll.points,userId,userId,slot,itemId),
+        db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=?").bind(userId,slot,itemId),
+      ]);
+      if(!Number(results[1]?.meta?.changes||0))return {ok:false,message:"Набор уже открыт или не найден."};
+      return {ok:true,message:"🎉 В наборе было "+formatNumber(roll.points)+"🌀. Награда зачислена."};
+    }
+    const free=await listFreeSlots(db,userId,0),needed=roll.items.length;
+    if(free.length<needed)return {ok:false,message:"Для открытия нужно "+needed+" свободных слота. Освободи место и попробуй снова."};
+    const statements=[];
+    for(let i=0;i<roll.items.length;i++){
+      const rewardItem=roll.items[i],uses=rewardItem==="pills_jar"?5:null;
+      statements.push(db.prepare(
+        "INSERT INTO inventory (telegram_id,slot,item_id,uses_left) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM inventory WHERE telegram_id=? AND slot=? AND item_id=?)",
+      ).bind(userId,free[i],rewardItem,uses,userId,slot,itemId));
+    }
+    statements.push(db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=?").bind(userId,slot,itemId));
     const results=await db.batch(statements);
-    if(!Number(results[0]?.meta?.changes||0))return {ok:false,message:"Набор уже открыт или не найден."};
-    if(roll.points>0&&!Number(results[1]?.meta?.changes||0))return {ok:false,message:"Не удалось выдать награду."};
-  }catch(error){
+    if(!Number(results[results.length-1]?.meta?.changes||0))return {ok:false,message:"Набор уже открыт или не найден."};
+    if(results.slice(0,-1).some(result=>!Number(result?.meta?.changes||0)))return {ok:false,message:"Не удалось разместить все предметы. Набор сохранён."};
+  } catch(error) {
     console.error("Legacy box opening failed:",error?.message||"Unknown error");
     return {ok:false,message:"Не удалось открыть набор. Он сохранён, очки не списаны."};
   }
-  return roll.points>0
-    ? {ok:true,message:"🎉 В наборе было "+formatNumber(roll.points)+"🌀. Награда зачислена."}
-    : {ok:true,message:"🎉 Набор открыт!\n"+roll.items.map((id,i)=>(i+1)+". "+itemLabel(id)).join("\n")};
+  return {ok:true,message:"🎉 Набор открыт!\n"+roll.items.map((id,i)=>(i+1)+". "+itemLabel(id)).join("\n")};
 }
 
 async function sendUseResult(env,chatId,fromButton,message) {
