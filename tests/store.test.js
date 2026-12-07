@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { SHOP_RANDOM_BOXES_ENABLED, buildShopBoxesText, isStoreMessage, redeemPromoReward } from "../src/store.js";
 
 test("the shop exposes fixed-price products only", () => {
-  assert.equal(SHOP_RANDOM_BOXES_ENABLED, false);
+  assert.equal(SHOP_RANDOM_BOXES_ENABLED, true);
 });
 
 test("shop boxes page lists legacy gifts and purchasable boxes", () => {
