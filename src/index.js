@@ -1248,7 +1248,7 @@ async function showGamesMenu(message,user,env) {
   ] } };
   await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,
     "🎮 <b>ИГРЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n\n" +
-    "🎲 <b>Кубы</b> — три анимированные кости. Попытка стоит 50 очков, победа приносит 200–300.\n\n" +
+    "🎲 <b>Кубы</b> — три анимированные кости. Бесплатный бросок; победа приносит 200–300 очков, проигрыш не списывает баланс.\n\n" +
     "⚔️ <b>Дуэли</b> — игра с ботом или вызов игрока.",
     keyboard);
 }
