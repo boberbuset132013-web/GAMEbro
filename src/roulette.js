@@ -54,9 +54,9 @@ export async function handleRouletteMessage(message,env) {
     .bind(blockedUntil,now,outcome.won?"win":"loss",userId).run();
   const user=await db.prepare("SELECT balance FROM users WHERE telegram_id=?").bind(userId).first();
   const text=outcome.won
-    ?"🎰 <b>РУЛЕТКА GAMEbro</b>\\n\\n🎉 Повезло! Выигрыш: <b>+"+formatNumber(outcome.reward)+"🌀</b>\\n💸 Ставка: −"+ROULETTE_COST+"🌀"
-    :"🎰 <b>РУЛЕТКА GAMEbro</b>\\n\\n😵 Не повезло. Ставка потеряна: <b>−"+ROULETTE_COST+"🌀</b>.";
-  await sendMessage(env.BOT_TOKEN,chatId,text+"\\n💰 Баланс: <b>"+formatNumber(user?.balance||0)+"🌀</b>\\n⏳ Следующая игра через "+formatWait(outcome.cooldown)+".");
+    ?"🎰 <b>РУЛЕТКА GAMEbro</b>\n\n🎉 Повезло! Выигрыш: <b>+"+formatNumber(outcome.reward)+"🌀</b>\n💸 Ставка: −"+ROULETTE_COST+"🌀"
+    :"🎰 <b>РУЛЕТКА GAMEbro</b>\n\n😵 Не повезло. Ставка потеряна: <b>−"+ROULETTE_COST+"🌀</b>.";
+  await sendMessage(env.BOT_TOKEN,chatId,text+"\n💰 Баланс: <b>"+formatNumber(user?.balance||0)+"🌀</b>\n⏳ Следующая игра через "+formatWait(outcome.cooldown)+".");
   return true;
 }
 
