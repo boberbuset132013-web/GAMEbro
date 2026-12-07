@@ -77,19 +77,19 @@ export function buildShopBoxesText() {
   });
   const boxLines = Object.values(BOXES).map((box) => {
     const chance = Math.round(box.itemChance * 100);
-    return box.emoji + " <b>" + box.name + "</b> (" + box.rarity + ")\\n" +
-      "Шанс получить 3 случайных рыболовных предмета: " + chance + "%\\n" +
+    return box.emoji + " <b>" + box.name + "</b> (" + box.rarity + ")\n" +
+      "Шанс получить 3 случайных рыболовных предмета: " + chance + "%\n" +
       "Иначе награда: " + formatNumber(box.points[0]) + "–" + formatNumber(box.points[1]) + "🌀";
   });
   return [
     "📦 <b>НАБОРЫ И ЯЩИКИ</b>",
     "Рыболовные ящики не покупаются за очки — они выдаются за количество пойманной рыбы:",
-    milestoneLines.join("\\n"),
+    milestoneLines.join("\n"),
     "",
-    boxLines.join("\\n\\n"),
+    boxLines.join("\n\n"),
     "",
     "Забери полученный ящик в меню рыбалки. После выдачи в инвентарь открой его командой <code>использовать предмет N</code>.",
-  ].join("\\n\\n");
+  ].join("\n\n");
 }
 
 const BASE_SLOTS = 20;
