@@ -759,7 +759,7 @@ async function handleProfile(message, user, env) {
     "🔥 Серия входов: <b>" + formatNumber(row.login_streak) + " дн.</b>\n" +
     "🏆 Достижения: <b>" + formatNumber(achievementStats?.total || 0) + "/" + ACHIEVEMENTS.length + "</b>\n" +
     "🎣 Рыбалка: <b>" + escapeHtml(fishingStats.rodName) + "</b> · улов: <b>" + formatNumber(fishingStats.fishCount) + "</b> рыб / видов: <b>" + fishingStats.fishKinds + "</b>\n" +
-    "🪱 Приманка: <b>" + fishingStats.baitCount + "/" + fishingStats.baitMax + "</b> · локация №<b>" + fishingStats.loc + "</b>\n\n" +
+    "🪱 Приманка: <b>" + fishingStats.baitCount + "/" + fishingStats.baitMax + "</b> · локация: <b>" + escapeHtml(fishingStats.locName) + "</b>\n\n" +
     "📝 <i>" + description + "</i>";
 
   await sendOrEditMessage(env.BOT_TOKEN, message.chat.id, message.editMessageId, profile, mainMenuKeyboard(user.id));
