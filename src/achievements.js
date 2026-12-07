@@ -34,6 +34,14 @@ export const ACHIEVEMENTS = [
   {id:"ach_25",category:"🏅 Достижения за достижения",emoji:"🏆",name:"Четверть",description:"Получить 25 достижений",rewardType:"points",reward:1500},
   {id:"ach_50",category:"🏅 Достижения за достижения",emoji:"🥇",name:"Половина",description:"Получить 50 достижений",rewardType:"gold_bits",reward:3},
   {id:"ach_75",category:"🏅 Достижения за достижения",emoji:"💎",name:"Три четверти",description:"Получить 75 достижений",rewardType:"gold_bits",reward:5},
-  {id:"ach_100",category:"🏅 Достижения за достижения",emoji:"👑",name:"Легенда",description:"Получить 100 достижений",rewardType:"gold_bits",reward:20}
+  {id:"ach_100",category:"🏅 Достижения за достижения",emoji:"👑",name:"Легенда",description:"Получить 100 достижений",rewardType:"gold_bits",reward:20},
+  {id:"fish_1",category:"🎣 Рыбалка",emoji:"🐟",name:"Первый улов",description:"Поймать первую рыбу",rewardType:"none",reward:0},
+  {id:"fish_10",category:"🎣 Рыбалка",emoji:"🎣",name:"Начинающий рыбак",description:"Поймать 10 рыб",rewardType:"none",reward:0},
+  {id:"fish_50",category:"🎣 Рыбалка",emoji:"🐠",name:"Опытный рыбак",description:"Поймать 50 рыб",rewardType:"none",reward:0},
+  {id:"fish_100",category:"🎣 Рыбалка",emoji:"🦈",name:"Мастер рыбалки",description:"Поймать 100 рыб",rewardType:"none",reward:0},
+  {id:"fish_500",category:"🎣 Рыбалка",emoji:"👑",name:"Легенда водоёмов",description:"Поймать 500 рыб",rewardType:"none",reward:0},
+  {id:"fish_legendary",category:"🎣 Рыбалка",emoji:"🟡",name:"Легендарный улов",description:"Поймать легендарную рыбу",rewardType:"none",reward:0},
+  {id:"fish_mythic",category:"🎣 Рыбалка",emoji:"🔴",name:"Мифический улов",description:"Поймать мифическую рыбу",rewardType:"none",reward:0},
+  {id:"fish_divine",category:"🎣 Рыбалка",emoji:"💫",name:"Божественный улов",description:"Поймать божественную рыбу",rewardType:"none",reward:0}
 ];
 export const ACHIEVEMENTS_BY_ID = Object.fromEntries(ACHIEVEMENTS.map((item)=>[item.id,item]));
