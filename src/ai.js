@@ -22,7 +22,7 @@ export const CHAT_AI_MODELS = Object.freeze([
 
 const CODE_REQUEST = /(?:\bcode\b|\bscript\b|\bdebug\b|\bworker\b|\bjavascript\b|\bpython\b|\bhtml\b|\bcss\b|\bsql\b|код|скрипт|программ|ошибк|баг|отлад|репозитор|файл|функци|api)/i;
 const REASONING_REQUEST = /(?:почему|докажи|рассчитай|реши|сравни|проанализ|логическ|математ|алгоритм|пошаг|причин|следств|архитектур|оптимиз)/i;
-const GAMEBRO_REQUEST = /(?:gamebro|бот|команд|магазин|инвентар|ачивк|дуэл|перк|промокод|профил|баланс|настройк)/i;
+const GAMEBRO_REQUEST = /(?:gamebro|бот|команд|магазин|инвентар|ачивк|дуэл|куб|рыбалк|создател|перк|промокод|профил|баланс|настройк)/i;
 
 export function selectChatAIModels(modelId, promptText = "") {
   if (modelId !== AUTO_CHAT_AI_MODEL) {
