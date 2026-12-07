@@ -2,7 +2,7 @@ import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
 import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
-import { CHAT_AI_MODELS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback } from "./ai.js";
+import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback } from "./ai.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 import { handleCubesMessage } from "./cubes.js";
 
@@ -428,7 +428,10 @@ async function initializeSchema(db) {
     "CREATE TABLE IF NOT EXISTS chat_ai_settings (" +
       "chat_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, " +
       "model_id TEXT NOT NULL DEFAULT '" + DEFAULT_CHAT_AI_MODEL + "', " +
-      "agree_mode TEXT NOT NULL DEFAULT 'default', updated_at INTEGER NOT NULL DEFAULT 0" +
+      "agree_mode TEXT NOT NULL DEFAULT 'default', " +
+      "persona TEXT NOT NULL DEFAULT 'default', proactive_enabled INTEGER NOT NULL DEFAULT 0, " +
+      "proactive_message_count INTEGER NOT NULL DEFAULT 0, proactive_last_at INTEGER NOT NULL DEFAULT 0, " +
+      "updated_at INTEGER NOT NULL DEFAULT 0" +
     ")",
   ).run();
   await db.prepare(
@@ -493,10 +496,19 @@ async function handleUpdate(update, env) {
      /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
       /^\/search(?:@\w+)?(?:\s|$)/i.test(rawText) ||
      Boolean(message.reply_to_message?.from?.is_bot));
+  const proactiveCandidate = ["group", "supergroup"].includes(message.chat.type) &&
+    !message.from.is_bot && rawText.length >= 12 && !rawText.startsWith("/") &&
+    !COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
+    !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate &&
+    !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed;
   if (!COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate &&
-      !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed) return;
+      !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed && !proactiveCandidate) return;
   await ensureSchema(env.shop_db);
+  if (proactiveCandidate) {
+    await maybeHandleProactiveAIMessage(message, env, rawText);
+    return;
+  }
   await ensureUser(env.shop_db, message.from);
 
   if (command === "стереть память") {
@@ -1340,7 +1352,20 @@ async function getChatAISettings(db, chatId) {
   await db.prepare(
     "INSERT OR IGNORE INTO chat_ai_settings (chat_id, enabled, model_id, agree_mode, updated_at) VALUES (?, 0, ?, 'default', ?)",
   ).bind(id, DEFAULT_CHAT_AI_MODEL, Date.now()).run();
-  const settings = await db.prepare("SELECT enabled, model_id, agree_mode FROM chat_ai_settings WHERE chat_id = ?")
+  const aiSettingsInfo = await db.prepare("PRAGMA table_info(chat_ai_settings)").all();
+  const aiSettingsColumns = new Set((aiSettingsInfo.results || []).map((column) => column.name));
+  const aiSettingsAdditions = [
+    ["persona", "TEXT NOT NULL DEFAULT 'default'"],
+    ["proactive_enabled", "INTEGER NOT NULL DEFAULT 0"],
+    ["proactive_message_count", "INTEGER NOT NULL DEFAULT 0"],
+    ["proactive_last_at", "INTEGER NOT NULL DEFAULT 0"],
+  ];
+  for (const [name, definition] of aiSettingsAdditions) {
+    if (!aiSettingsColumns.has(name)) {
+      await db.prepare("ALTER TABLE chat_ai_settings ADD COLUMN " + name + " " + definition).run();
+    }
+  }
+  const settings = await db.prepare("SELECT enabled, model_id, agree_mode, persona, proactive_enabled FROM chat_ai_settings WHERE chat_id = ?")
     .bind(id).first();
   const knownModel = settings?.model_id === AUTO_CHAT_AI_MODEL ||
     CHAT_AI_MODELS.some((item) => item.id === settings?.model_id);
@@ -1348,6 +1373,12 @@ async function getChatAISettings(db, chatId) {
     await db.prepare("UPDATE chat_ai_settings SET model_id = ?, agree_mode = 'default', updated_at = ? WHERE chat_id = ?")
       .bind(DEFAULT_CHAT_AI_MODEL, Date.now(), id).run();
     settings.model_id = DEFAULT_CHAT_AI_MODEL;
+  }
+  const normalizedPersona = normalizeChatAIPersona(settings?.persona);
+  if (settings?.persona !== normalizedPersona) {
+    await db.prepare("UPDATE chat_ai_settings SET persona = ?, updated_at = ? WHERE chat_id = ?")
+      .bind(normalizedPersona, Date.now(), id).run();
+    settings.persona = normalizedPersona;
   }
   return settings;
 }
@@ -1363,16 +1394,20 @@ async function showChatAISettings(chat, user, env, messageId=null) {
     ? "Автоматический выбор"
     : (model?.label || "Неизвестная модель");
   const enabled = Number(settings.enabled) === 1;
+  const proactive = Number(settings.proactive_enabled) === 1;
+  const persona = CHAT_AI_PERSONAS.find((item) => item.id === settings.persona) || CHAT_AI_PERSONAS[0];
   const button = (label, action) => ({ text: label, callback_data: chatAICallbackData(user.id, action) });
   await sendOrEditMessage(env.BOT_TOKEN, chat.id, messageId,
     "⚙️ <b>Настройка ИИ чата</b>\n\n" +
     "Статус: <b>" + (enabled ? "Включён" : "Выключен") + "</b>\n" +
     "Модель: <b>" + escapeHtml(modelLabel) + "</b>\n" +
-    "Поведение: <b>самостоятельное мнение, без автоматического согласия</b>\n\n" +
-    "Авто выбирает модель под запрос и переключается на резервную при ошибке. " +
-    "ИИ отвечает на «бот ...», команду <code>/ai@имя_бота текст</code> или на ответы на сообщения GAMEbro.",
+    "Характер: <b>" + escapeHtml(persona.label) + "</b>\n" +
+    "Самостоятельные реплики: <b>" + (proactive ? "Включены" : "Выключены") + "</b>\n\n" +
+    "ИИ не обязан упоминать GAMEbro в каждом ответе. Самостоятельные реплики редкие и включаются отдельно.",
     { reply_markup: { inline_keyboard: [
       [button(enabled ? "Выключить ИИ" : "Включить ИИ", enabled ? "toggle_off" : "toggle_on")],
+      [button("Смена характера", "persona")],
+      [button(proactive ? "Отключить самостоятельные реплики" : "Включить самостоятельные реплики", proactive ? "proactive_off" : "proactive_on")],
       [button(settings.model_id === AUTO_CHAT_AI_MODEL ? "✓ Автовыбор модели" : "Автовыбор модели", "auto")],
       [button("Выбрать модель (16)", "models")],
     ] } });
@@ -1413,6 +1448,34 @@ async function handleChatAICallback(query, env) {
     await showChatAISettings(chat, query.from, env, query.message.message_id);
     return true;
   }
+  if (action === "proactive_on" || action === "proactive_off") {
+    await env.shop_db.prepare("UPDATE chat_ai_settings SET proactive_enabled = ?, proactive_message_count = 0, updated_at = ? WHERE chat_id = ?")
+      .bind(action === "proactive_on" ? 1 : 0, Date.now(), String(chat.id)).run();
+    await showChatAISettings(chat, query.from, env, query.message.message_id);
+    return true;
+  }
+  if (action === "persona") {
+    const rows = [];
+    for (let i = 0; i < CHAT_AI_PERSONAS.length; i += 2) {
+      rows.push(CHAT_AI_PERSONAS.slice(i, i + 2).map((persona) => ({
+        text: (settings.persona === persona.id ? "✓ " : "") + persona.label,
+        callback_data: chatAICallbackData(query.from.id, "persona:" + persona.id),
+      })));
+    }
+    rows.push([{ text: "⬅️ Назад", callback_data: chatAICallbackData(query.from.id, "back") }]);
+    await sendOrEditMessage(env.BOT_TOKEN, chat.id, query.message.message_id,
+      "🎭 <b>Смена характера ИИ</b>\n\nВыбери стиль ответов. Характер меняет только манеру общения.",
+      { reply_markup: { inline_keyboard: rows } });
+    return true;
+  }
+  if (action.startsWith("persona:")) {
+    const personaId = normalizeChatAIPersona(action.slice(8));
+    if (!CHAT_AI_PERSONAS.some((persona) => persona.id === personaId)) return true;
+    await env.shop_db.prepare("UPDATE chat_ai_settings SET persona = ?, updated_at = ? WHERE chat_id = ?")
+      .bind(personaId, Date.now(), String(chat.id)).run();
+    await showChatAISettings(chat, query.from, env, query.message.message_id);
+    return true;
+  }
   if (action === "auto" || action === "mode") {
     await env.shop_db.prepare("UPDATE chat_ai_settings SET model_id = ?, agree_mode = 'default', updated_at = ? WHERE chat_id = ?")
       .bind(AUTO_CHAT_AI_MODEL, Date.now(), String(chat.id)).run();
@@ -1448,6 +1511,68 @@ async function handleChatAICallback(query, env) {
     return true;
   }
   return true;
+}
+
+
+async function maybeHandleProactiveAIMessage(message, env, rawText) {
+  if (!env.AI || !message?.chat?.id || !message?.from?.id) return false;
+  const settings = await getChatAISettings(env.shop_db, message.chat.id);
+  if (Number(settings.enabled) !== 1 || Number(settings.proactive_enabled) !== 1) return false;
+
+  const text = String(rawText || "").trim();
+  if (text.length < 12 || text.length > 1200 || /^\/(?:start|help|ai|search)/i.test(text)) return false;
+
+  const chatId = String(message.chat.id);
+  const now = Date.now();
+  await env.shop_db.prepare(
+    "UPDATE chat_ai_settings SET proactive_message_count = proactive_message_count + 1 WHERE chat_id = ? AND enabled = 1 AND proactive_enabled = 1",
+  ).bind(chatId).run();
+  const state = await env.shop_db.prepare(
+    "SELECT proactive_message_count, proactive_last_at FROM chat_ai_settings WHERE chat_id = ?",
+  ).bind(chatId).first();
+  const count = Number(state?.proactive_message_count || 0);
+  const lastAt = Number(state?.proactive_last_at || 0);
+  const cooldownMs = 15 * 60 * 1000;
+  if (count < 30 || now - lastAt < cooldownMs) return false;
+
+  const reservation = await env.shop_db.prepare(
+    "UPDATE chat_ai_settings SET proactive_message_count = 0, proactive_last_at = ? " +
+    "WHERE chat_id = ? AND proactive_message_count >= 30 AND proactive_last_at <= ?",
+  ).bind(now, chatId, now - cooldownMs).run();
+  if (Number(reservation.meta?.changes || 0) === 0) return false;
+
+  const prompt = "В групповом чате участник написал сообщение:\n" +
+    formatGroupSender(message.from) + ": " + text +
+    "\n\nТы можешь добавить одну короткую полезную или уместную реплику в общий разговор. " +
+    "Не повторяй сообщение, не рекламируй бота, не начинай с названия GAMEbro. " +
+    "Если нечего добавить, ответь строго [NO_REPLY].";
+  const models = selectChatAIModels(settings.model_id, prompt);
+  if (!models.length) return false;
+
+  try {
+    const generated = await runChatAIWithProgress(
+      env, message, "", models, [], prompt,
+      {
+        displayName: [message.from?.first_name, message.from?.last_name].filter(Boolean).join(" "),
+        username: message.from?.username,
+        persona: settings.persona,
+        question: text,
+        silentProgress: true,
+      },
+    );
+    const answer = String(generated.answer || "").trim();
+    if (!answer || /^\[NO_REPLY\]$/i.test(answer) || answer.length > 900) return false;
+    await sendMessage(env.BOT_TOKEN, message.chat.id, escapeHtml(answer), {
+      reply_to_message_id: message.message_id,
+    });
+    return true;
+  } catch (error) {
+    console.error("GAMEbro proactive AI failed:", JSON.stringify({
+      chatId,
+      error: error?.message || "Unknown error",
+    }));
+    return false;
+  }
 }
 
 async function handleGroupAIMessage(message, env, rawText) {
@@ -1502,6 +1627,8 @@ async function handleGroupAIMessage(message, env, rawText) {
       displayName: [message.from?.first_name, message.from?.last_name].filter(Boolean).join(" "),
       username: message.from?.username,
       playerState,
+      persona: settings.persona,
+      question: promptText,
       webResults: webSearch?.items || [],
     });
     const answer = generated.answer;
@@ -1634,10 +1761,12 @@ async function runChatAIWithProgress(env, message, senderTag, models, history, p
   let pendingEdit = Promise.resolve();
   const statuses = ["🧠 Анализирую запрос…", "💻 Обрабатываю информацию…", "✏️ Формирую ответ…"];
 
-  try {
-    progressMessage = await sendMessage(env.BOT_TOKEN, message.chat.id, senderTag + "\n✏️ Подготавливаю запрос…");
-  } catch (error) {
-    console.warn("Could not send AI progress message:", error?.message || "Unknown error");
+  if (!context.silentProgress) {
+    try {
+      progressMessage = await sendMessage(env.BOT_TOKEN, message.chat.id, senderTag + "\n✏️ Подготавливаю запрос…");
+    } catch (error) {
+      console.warn("Could not send AI progress message:", error?.message || "Unknown error");
+    }
   }
 
   if (progressMessage?.message_id) {
@@ -1669,6 +1798,8 @@ async function runChatAIWithProgress(env, message, senderTag, models, history, p
               telegramId: message.from?.id,
               creatorTelegramId: env.CREATOR_TELEGRAM_ID,
               playerState: context.playerState,
+              persona: context.persona,
+              question: context.question || promptText,
             }) },
             ...history,
             ...(context.webResults?.length ? [{ role: "system", content: "Свежие результаты веб-поиска. Используй только сведения из них, когда отвечаешь о текущих фактах; в конце ответа перечисли ссылки на подходящие источники.\n" + formatWebSearchResults(context.webResults) }] : []),
