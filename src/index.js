@@ -1405,13 +1405,13 @@ async function handleGroupAIMessage(message, env, rawText) {
   const senderTag = formatGroupSender(message.from);
   if (Number(settings.enabled) !== 1) {
     await sendMessage(env.BOT_TOKEN, message.chat.id,
-      senderTag + "\\nИИ сейчас выключен. Администратор чата может включить его командой <code>настройки бота</code>.");
+      senderTag + "\nИИ сейчас выключен. Администратор чата может включить его командой <code>настройки бота</code>.");
     return;
   }
   const model = CHAT_AI_MODELS.find((item) => item.id === settings.model_id);
   if (!env.AI || !model) {
     await sendMessage(env.BOT_TOKEN, message.chat.id,
-      senderTag + "\\nИИ недоступен: проверь привязку Workers AI (AI) и выбранную модель в настройках Worker.");
+      senderTag + "\nИИ недоступен: проверь привязку Workers AI (AI) и выбранную модель в настройках Worker.");
     return;
   }
   const promptText = rawText
@@ -1451,7 +1451,7 @@ async function handleGroupAIMessage(message, env, rawText) {
     await env.shop_db.prepare(
       "DELETE FROM chat_ai_messages WHERE chat_id = ? AND id NOT IN (SELECT id FROM chat_ai_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 20)",
     ).bind(String(message.chat.id), String(message.chat.id)).run();
-    await sendMessage(env.BOT_TOKEN, message.chat.id, senderTag + "\\n" + escapeHtml(answer.slice(0, 4000)), {
+    await sendMessage(env.BOT_TOKEN, message.chat.id, senderTag + "\n" + escapeHtml(answer.slice(0, 4000)), {
       ...(message.message_id ? { reply_to_message_id: message.message_id } : {}),
     });
   } catch (error) {
@@ -1461,7 +1461,7 @@ async function handleGroupAIMessage(message, env, rawText) {
       error: error?.message || "Unknown error",
     }));
     await sendMessage(env.BOT_TOKEN, message.chat.id,
-      senderTag + "\\nИИ временно не ответил. Попробуй ещё раз позже; подробность ошибки записана в журнал Worker.");
+      senderTag + "\nИИ временно не ответил. Попробуй ещё раз позже; подробность ошибки записана в журнал Worker.");
   }
 }
 
