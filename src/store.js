@@ -723,11 +723,12 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,"🔮 "+predictions[randomInt(0,predictions.length-1)]+(win?"\n\n✨ +500🌀":"\n\n💨 Шар помутнел."));
   }
   if (item === "chaos_potion") {
-    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     const outcomes=["luck","bad_luck","promo","work","nothing"], outcome=outcomes[randomInt(0,outcomes.length-1)];
+    if(["luck","bad_luck","promo"].includes(outcome))
+      return await replyUseError(env,chatId,fromButton,"Этот результат зелья связан с удалёнными режимами старого бота. Зелье сохранено.");
+    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     if(outcome==="work"){await reduceWorkCooldown(db,userId,15*60);return await sendUseResult(env,chatId,fromButton,"🧪 Хаос приблизил работу: −15 минут к таймеру.");}
-    const note=outcome==="luck"?"🧪 Прилив удачи! Эффект удачи старых режимов в GAMEbro не используется.":outcome==="bad_luck"?"🧪 Что-то пошло не так... Негативные эффекты старых режимов в GAMEbro не используются.":outcome==="promo"?"🧪 Промо-эффект старого бота не подключён в GAMEbro.":"🧪 Зелье оказалось водой.";
-    return await sendUseResult(env,chatId,fromButton,note);
+    return await sendUseResult(env,chatId,fromButton,"🧪 Зелье оказалось водой.");
   }
   if (item === "coffee") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
@@ -748,8 +749,8 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,labels[item]);
   }
   if (item === "dimentor_burger" || item === "dimentor_sandwich" || item === "dimentor_lunch" || item === "dimentor_coffee" || item === "dimentor_chocolate" || item === "dimentor_tea") {
-    if(item==="dimentor_sandwich" && (!await hasOwnedPerk(db,userId,"chef_hat") || String(user.equipped_item||"")!=="chef_hat"))
-      return await replyUseError(env,chatId,fromButton,"Эффект сэндвича требует экипированного перка «Повар». Без него предмет сохранён.");
+    if(item==="dimentor_sandwich")
+      return await replyUseError(env,chatId,fromButton,"Бонус +30% к промо-шансу из старой версии не поддерживается в GAMEbro. Предмет сохранён.");
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     let message="";
     if(item==="dimentor_burger"){await db.prepare("UPDATE users SET balance=balance+500 WHERE telegram_id=?").bind(userId).run();await setNextWorkBonus(db,userId,300,20*60);message="🍔 +500🌀 и +300🌀 к следующей работе на 20 минут.";}
