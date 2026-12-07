@@ -1419,8 +1419,8 @@ async function handleGroupAIMessage(message, env, rawText) {
     return;
   }
   const promptText = rawText
-    .replace(/^бот(?:[\\s,:!?-]+|$)/i, "")
-    .replace(/^\\/ai(?:@\\w+)?(?:\\s+|$)/i, "")
+    .replace(/^бот(?:[\s,:!?-]+|$)/i, "")
+    .replace(/^\/ai(?:@\w+)?(?:\s+|$)/i, "")
     .trim() ||
     (message.reply_to_message?.from?.is_bot ? rawText : "");
   if (!promptText) return;
