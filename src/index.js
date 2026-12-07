@@ -1498,6 +1498,11 @@ function shouldSearchWeb(rawText, promptText) {
 }
 
 async function searchInternet(ai, query) {
+  const restrictedTopic = /(?:оруж|пистолет|винтов|автомат|боеприпас|патрон|взрывчат|нож|кастет|тазер|перцовый баллон|наркот|марихуан|каннабис|кокаин|метамфетамин|табак|вейп|алкогол|казино|ставк|букмекер|рулетк|покер|самоповрежден|суицид)/i;
+  const restrictedIntent = /(?:найди|поищи|где купить|купить|заказать|достать|приобрести|как использовать|как сделать|обойти возраст|без проверки)/i;
+  if (restrictedTopic.test(String(query || "")) && restrictedIntent.test(String(query || ""))) {
+    return { items: [], error: "Поиск по этому запросу недоступен. Я могу помочь только с безопасной общей информацией." };
+  }
   if (typeof ai?.websearch !== "function") return { items: [], error: "Web Search API недоступен в текущем Worker runtime." };
   try {
     const response = await ai.websearch({ gatewayId: "default", query: String(query || "").slice(0, 1024), limit: 5 });
