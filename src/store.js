@@ -453,25 +453,25 @@ async function buyLegacyBox(db, userId, sku) {
   return {ok:true,message:"Куплено: "+product.title+" за "+formatNumber(price)+"🌀"+(discounted?" (скидка "+Number(user.shop_discount_pct)+"%)":"")+" → слот "+slot+". Открой его кнопкой «Использовать».",page:"inventory"};
 }
 
-function randomInt(min,max) { return Math.floor(Math.random()*(max-min+1))+min; }
-function pickWeighted(entries) {
-  let roll=Math.random()*entries.reduce((sum,entry)=>sum+entry[1],0);
+function randomInt(min,max,random=Math.random) { return Math.floor(random()*(max-min+1))+min; }
+function pickWeighted(entries,random=Math.random) {
+  let roll=random()*entries.reduce((sum,entry)=>sum+entry[1],0);
   for(const [value,weight] of entries){roll-=weight;if(roll<0)return value;}
   return entries[entries.length-1][0];
 }
-function rollLegacyBox(sku) {
+export function rollLegacyBox(sku,random=Math.random) {
   if(sku==="small_gift"||sku==="big_gift"){
     const small=sku==="small_gift";
     const reward=pickWeighted(small
-      ? [["points",32],["bear",14],["coffee",14],["chocolate",11],["lemonade",9],["coin",6],["flashka",5],["energy",5],["clover",4]]
-      : [["points",28],["tea",12],["beer",11],["pistol",10],["lemonade",12],["coin",7],["flashka",6],["energy",8],["clover",6]]);
+      ? [["points",32],["bear",14],["coffee",14],["chocolate",11],["lemonade",9],["coin",6],["flashka",5],["energy",5],["clover",4]],random)
+      : [["points",28],["tea",12],["beer",11],["pistol",10],["lemonade",12],["coin",7],["flashka",6],["energy",8],["clover",6]],random);
     return reward==="points"
-      ? {points:randomInt(small?500:3800,small?900:5900),items:[]}
+      ? {points:randomInt(small?500:3800,small?900:5900,random),items:[]}
       : {points:0,items:[reward]};
   }
   const pool=sku==="mystery_box"?MYSTERY_POOL:sku==="iron_box"?IRON_BOX_POOL:sku==="drinks_box"?DRINKS_POOL:null;
-  if(pool)return {points:0,items:Array.from({length:3},()=>pool[randomInt(0,pool.length-1)])};
-  if(sku==="dimentor_food_set")return {points:0,items:Array.from({length:3},()=>pickWeighted(DIMENTOR_FOOD_WEIGHTS))};
+  if(pool)return {points:0,items:Array.from({length:3},()=>pool[randomInt(0,pool.length-1,random)])};
+  if(sku==="dimentor_food_set")return {points:0,items:Array.from({length:3},()=>pickWeighted(DIMENTOR_FOOD_WEIGHTS,random))};
   return null;
 }
 async function listFreeSlots(db,userId,exceptSlot) {
