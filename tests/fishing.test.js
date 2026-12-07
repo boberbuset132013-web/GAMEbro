@@ -87,7 +87,7 @@ test("pull force starts draining after three seconds and then every 1.5 seconds"
   const pull = {startedAt:100,force:10,drain:2,drainedTicks:0};
   assert.deepEqual(getPullDrain(pull,102), {force:10,drainedTicks:0});
   assert.deepEqual(getPullDrain(pull,103), {force:8,drainedTicks:1});
-  assert.deepEqual(getPullDrain({...pull,drainedTicks:1,force:8},106), {force:2,drainedTicks:3});
+  assert.deepEqual(getPullDrain({...pull,drainedTicks:1,force:8},106), {force:4,drainedTicks:3});
 });
 
 test("fishing messages include fishing, catch, selling and pending-item commands", () => {
