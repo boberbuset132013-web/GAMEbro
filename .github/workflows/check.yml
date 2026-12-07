@@ -10,7 +10,7 @@ on:
     branches:
       - main
       - fix/gamebro-ai-menu-ownership-sender-2026-12-07
-      - fix/gamebro-ai-personas-16-models-2026-12-07
+      - fix/gamebro-ai-personas-16-models-progress-2026-12-07
 
 jobs:
   check:
