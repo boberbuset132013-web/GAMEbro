@@ -5,6 +5,7 @@ import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, pars
 import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState } from "./ai.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 import { handleCubesMessage } from "./cubes.js";
+import { handleRouletteMessage } from "./roulette.js";
 import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats } from "./fishing.js";
 import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessage, expireMinesweeperGames } from "./minesweeper.js";
 
@@ -64,7 +65,7 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
 
 const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
-  "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота", "кубы", "кубики", "cubes", "fish",
+  "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота", "кубы", "кубики", "cubes", "рулетка", "рулет", "roulette", "fish",
   "рыбалка", "рыбачить", "порыбачить", "улов", "мой улов", "продать улов", "продать рыбу", "ящики", "мои ящики",
   "сапёр", "сапер", "mines", "minesweeper",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
@@ -1312,8 +1313,9 @@ async function handleMainMenu(message,user,env) {
 async function showGamesMenu(message,user,env) {
   const id = String(user.id);
   const keyboard = { reply_markup:{ inline_keyboard:[
-    [{ text:"🎲 Кубы",callback_data:"gm:"+id+":cubes" }],
-    [{ text:"🎣 Рыбалка и ящики",callback_data:"gm:"+id+":fishing" }],
+    [{ text:"🎲 Кубы (50🌀)",callback_data:"gm:"+id+":cubes" }],
+    [{ text:"🎰 Рулетка (50🌀)",callback_data:"gm:"+id+":roulette" }],
+    [{ text:"🎣 Рыбалка",callback_data:"gm:"+id+":fishing" }],
     [{ text:"💣 Сапёр 9×9",callback_data:"gm:"+id+":mines" }],
     [{ text:"⚔️ Дуэли",callback_data:"gm:"+id+":duels" }],
     [{ text:"⬅️ Главное меню",callback_data:"gm:"+id+":home" }],
