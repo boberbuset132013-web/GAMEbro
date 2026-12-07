@@ -183,7 +183,6 @@ async function setupWebhook(request, env) {
 }
 
 async function healthCheck(env, workerOrigin) {
-  await ensureWebhookSubscriptions(env, workerOrigin, true);
   const webhook = await getWebhookDiagnostics(env, workerOrigin);
   const buttons = getButtonDiagnostics(webhook);
   if (!env.shop_db) {
@@ -194,7 +193,6 @@ async function healthCheck(env, workerOrigin) {
   }
 
   try {
-    await ensureSchema(env.shop_db);
     const row = await env.shop_db.prepare("SELECT COUNT(*) AS total FROM users").first();
     return Response.json({
       ok: true,
@@ -267,50 +265,6 @@ function getButtonDiagnostics(webhook) {
     endToEndTestHint: "Для полной проверки нажми настоящую inline-кнопку в Telegram и проверь логи Worker.",
     issues,
   };
-}
-
-async function ensureWebhookSubscriptions(env, workerOrigin, force = false) {
-  if (!env.BOT_TOKEN || !workerOrigin) return false;
-  const now = Date.now();
-  if (!force && now - lastWebhookRepairAt < 5 * 60 * 1000) return false;
-  lastWebhookRepairAt = now;
-
-  try {
-    const infoResponse = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/getWebhookInfo");
-    const infoPayload = await infoResponse.json();
-    if (!infoResponse.ok || infoPayload?.ok !== true) {
-      console.error("Webhook auto-repair check failed:", infoPayload?.description || infoResponse.status);
-      return false;
-    }
-    const info = infoPayload.result || {};
-    const expectedUrl = new URL("/telegram", workerOrigin).toString();
-    const allowed = Array.isArray(info.allowed_updates) ? info.allowed_updates : [];
-    const needsRepair = info.url !== expectedUrl || !allowed.includes("callback_query");
-    if (!needsRepair) return true;
-
-    const payload = {
-      url: expectedUrl,
-      allowed_updates: ["message", "callback_query"],
-      drop_pending_updates: false,
-    };
-    if (env.TELEGRAM_WEBHOOK_SECRET) payload.secret_token = env.TELEGRAM_WEBHOOK_SECRET;
-
-    const setResponse = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/setWebhook", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const setPayload = await setResponse.json();
-    if (!setResponse.ok || setPayload?.ok !== true) {
-      console.error("Webhook auto-repair failed:", setPayload?.description || setResponse.status);
-      return false;
-    }
-    console.log("Webhook subscriptions repaired:", JSON.stringify({ url: expectedUrl, callbackQueries: true }));
-    return true;
-  } catch (error) {
-    console.error("Webhook auto-repair error:", error?.message || "Unknown error");
-    return false;
-  }
 }
 
 async function getWebhookDiagnostics(env, workerOrigin) {
@@ -439,18 +393,6 @@ async function initializeSchema(db) {
     ")",
   ).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_chat_ai_messages_chat ON chat_ai_messages(chat_id, id DESC)").run();
-
-  // Remove promo codes from the previous release that awarded perks or upgrades.
-  // Keep the user's existing inventory untouched.
-  await db.prepare(
-    "DELETE FROM promo_redemptions WHERE code IN (" +
-      "SELECT code FROM promo_codes WHERE reward_item IN " +
-      "('diamond','rubber_band','backpack','medallion','lollipop','soda_hat','chef_hat'))",
-  ).run();
-  await db.prepare(
-    "DELETE FROM promo_codes WHERE reward_item IN " +
-      "('diamond','rubber_band','backpack','medallion','lollipop','soda_hat','chef_hat')",
-  ).run();
 
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_user_achievements_user ON user_achievements(telegram_id)").run();
