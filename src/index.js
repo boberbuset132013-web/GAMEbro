@@ -608,7 +608,7 @@ async function handleWork(message, user, env) {
   const db = env.shop_db;
   const now = Date.now();
   const player = await db.prepare(
-    "SELECT equipped_item, vip_permanent, vip_until FROM users WHERE telegram_id = ?",
+    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until FROM users WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
   const storedPerk = String(player?.equipped_item || "");
   let equippedPerk = "";
@@ -663,7 +663,10 @@ async function handleWork(message, user, env) {
   const medallionBonus = equippedPerk === "medallion"
     ? Math.round((reward + perkBonus) * 0.18)
     : 0;
-  const totalReward = reward + perkBonus + medallionBonus;
+  const subtotal = reward + perkBonus + medallionBonus;
+  const chefBuffActive = Number(player?.chef_buff_until || 0) > Math.floor(now / 1000);
+  const chefBuffBonus = chefBuffActive ? Math.round(subtotal * 0.15) : 0;
+  const totalReward = subtotal + chefBuffBonus;
   await db.prepare(
     "UPDATE users SET balance = balance + ?, work_count = work_count + 1 WHERE telegram_id = ?",
   )
@@ -685,7 +688,8 @@ async function handleWork(message, user, env) {
       "⏳ Следующая работа через <b>" + formatDuration(workCooldown) + "</b>\n" +
       "💰 Базовая выплата: <b>" + formatNumber(reward) + "🌀</b>" +
       (perkBonus ? "\n🧢 Бонус шапки: +" + formatNumber(perkBonus) + "🌀" : "") +
-      (medallionBonus ? "\n🏅 Бонус экипированного медальона (+18%): +" + formatNumber(medallionBonus) + "🌀" : "") + "\n" +
+      (medallionBonus ? "\n🏅 Бонус экипированного медальона (+18%): +" + formatNumber(medallionBonus) + "🌀" : "") +
+      (chefBuffBonus ? "\n👨‍🍳 Бонус повара (+15%): +" + formatNumber(chefBuffBonus) + "🌀" : "") + "\n" +
       "✅ Получено за работу: <b>" + formatNumber(totalReward) + "🌀</b>\n" +
       "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>",
   );
