@@ -35,7 +35,7 @@ export function normalizeLegacyCallbackData(data) {
     const actions = {
       back: "gm:" + owner + ":home",
       shop: "gb:page:" + owner + ":shop",
-      limits: "gb:page:" + owner + ":limits",
+      limits: "gb:page:" + owner + ":shop",
       perks: "gb:page:" + owner + ":perks",
       ach: "gm:" + owner + ":achievements",
       updates: "gm:" + owner + ":help",
