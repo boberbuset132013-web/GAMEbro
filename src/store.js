@@ -1,4 +1,4 @@
-import { useFishingInventoryItem } from "./fishing.js";
+import { useFishingInventoryItem, fishingItemLabel } from "./fishing.js";
 
 const POINT_PRODUCTS = {
   gold_bit: { title: "0.1 голды", price: 1000, bits: 1 },
@@ -781,6 +781,8 @@ async function firstFreeSlot(db, userId) {
 function itemLabel(itemId) {
   const item = CATALOG[itemId];
   if (item) return item.emoji + " " + item.title;
+  const fishingLabel = fishingItemLabel(itemId);
+  if (fishingLabel) return fishingLabel;
   return "📦 " + String(itemId).replace(/_/g, " ");
 }
 
