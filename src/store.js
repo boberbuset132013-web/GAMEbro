@@ -830,10 +830,10 @@ export async function getPlayerAIContext(db, userId) {
     "Проверенные данные только текущего пользователя из игровой базы:",
     "Баланс: " + formatNumber(user.balance) + "🌀.",
     "Голда: " + (goldBits / 10).toFixed(1) + " (" + goldBits + " кусочков).",
-    "Инвентарь (" + inventory.length + " предметов):\\n" + inventoryLines.join("\\n"),
+    "Инвентарь (" + inventory.length + " предметов):\n" + inventoryLines.join("\n"),
     "Купленные перки: " + (perks.length ? perks.map(itemLabel).join(", ") : "нет") + ".",
-    "Активные эффекты и статусы:\\n" + effects.join("\\n"),
-  ].join("\\n");
+    "Активные эффекты и статусы:\n" + effects.join("\n"),
+  ].join("\n");
 }
 
 
