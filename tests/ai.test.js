@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { getGamebroKnowledge, GAMEBRO_AI_GUIDE_LINES } from "../src/ai-guide.js";
+import { chatAICallbackData, parseChatAICallback } from "../src/ui.js";
 import {
   AUTO_CHAT_AI_MODEL,
   CHAT_AI_MODELS,
+  CHAT_AI_PERSONAS,
   DEFAULT_CHAT_AI_MODEL,
+  normalizeChatAIPersona,
   buildGamebroSystemPrompt,
   buildPlayerStateFallback,
   selectChatAIModels,
@@ -93,4 +97,34 @@ test("player state fallback answers balance, inventory, effects and normal balan
   assert.match(buildPlayerStateFallback("покажи инвентарь", state), /Кофе/);
   assert.match(buildPlayerStateFallback("какие эффекты активны?", state), /Медальон/);
   assert.match(buildPlayerStateFallback("какая нормальная норма баланса?", state), /Фиксированной нормы баланса нет/);
+});
+
+
+test("AI persona catalog has safe selectable styles and a neutral fallback", () => {
+  assert.equal(CHAT_AI_PERSONAS.length, 8);
+  assert.equal(normalizeChatAIPersona("troll"), "troll");
+  assert.equal(normalizeChatAIPersona("unknown"), "default");
+  assert.ok(CHAT_AI_PERSONAS.some((persona) => persona.id === "enthusiastic"));
+  assert.ok(!CHAT_AI_PERSONAS.some((persona) => /влюблен/i.test(persona.label)));
+});
+
+test("AI system prompt applies selected persona without requiring bot-name repetition", () => {
+  const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0], { persona: "nerd" });
+  assert.match(prompt, /Зануда/);
+  assert.match(prompt, /педантичным/);
+  assert.match(prompt, /Не начинай каждый ответ с упоминания GAMEbro/);
+});
+
+test("runtime FAQ contains 500 to 1000 lines and retrieves VIP and feature guidance", () => {
+  assert.ok(GAMEBRO_AI_GUIDE_LINES >= 500 && GAMEBRO_AI_GUIDE_LINES <= 1000);
+  assert.match(getGamebroKnowledge("как быстрее получить VIP"), /1200 голды/);
+  assert.match(getGamebroKnowledge("что есть в боте"), /профиль и баланс/);
+});
+
+test("AI persona and proactive settings callbacks are validated", () => {
+  const persona = chatAICallbackData("12345", "persona:enthusiastic");
+  assert.deepEqual(parseChatAICallback(persona), { ownerId: "12345", action: "persona:enthusiastic" });
+  const proactive = chatAICallbackData("12345", "proactive_on");
+  assert.deepEqual(parseChatAICallback(proactive), { ownerId: "12345", action: "proactive_on" });
+  assert.throws(() => chatAICallbackData("12345", "persona:unknown!"));
 });
