@@ -76,7 +76,10 @@ export function revealMinesweeperCells(board, opened, selectedIndex) {
         const r = row + dr, c = col + dc;
         if (r < 0 || r >= BOARD_SIZE || c < 0 || c >= BOARD_SIZE) continue;
         const next = r * BOARD_SIZE + c;
-        if (!revealed.has(next) && board[next] === 0) queue.push(next);
+        if (!revealed.has(next) && board[next] !== 1) {
+          if (countAdjacentMines(board, next) === 0) queue.push(next);
+          else revealed.add(next);
+        }
       }
     }
   }
