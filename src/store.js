@@ -784,7 +784,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,"⚡ Оставшееся время до работы уменьшено вдвое.");
   }
   if (item === "flashka") {
-    const other=await db.prepare("SELECT item_id FROM inventory WHERE telegram_id=? AND slot<>? AND item_id NOT IN ('medallion','lollipop','soda_hat','chef_hat','diamond','backpack','rubber_band') ORDER BY RANDOM() LIMIT 1").bind(userId,slot).first();
+    const other=await db.prepare("SELECT item_id FROM inventory WHERE telegram_id=? AND slot<>? AND item_id NOT IN ('medallion','lollipop','soda_hat','chef_hat','diamond','backpack','rubber_band','bear','heart','tea','coin','clover','mirror','package_items','t_488','glitch') ORDER BY RANDOM() LIMIT 1").bind(userId,slot).first();
     if(!other)return await replyUseError(env,chatId,fromButton,"💾 Нет подходящего предмета для копирования. Флешка сохранена.");
     const changed=await db.prepare("UPDATE inventory SET item_id=?,uses_left=NULL,expires_at=NULL WHERE telegram_id=? AND slot=? AND item_id='flashka'").bind(other.item_id,userId,slot).run();
     if(!Number(changed.meta?.changes||0))return await replyUseError(env,chatId,fromButton,"Флешка уже использована.");
@@ -793,7 +793,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   if (item === "wand") {
     const free=await listFreeSlots(db,userId,slot);
     if(free.length<1)return await replyUseError(env,chatId,fromButton,"🪄 Для волшебной палочки нужно освободить ещё один слот.");
-    const pool=Object.keys(CATALOG).filter(id=>!["wand","medallion","lollipop","soda_hat","chef_hat","diamond","backpack","rubber_band","small_gift_box","big_gift_box","mystery_box","iron_box","drinks_box","dimentor_food_set"].includes(id));
+    const pool=Object.keys(CATALOG).filter(id=>!["wand","medallion","lollipop","soda_hat","chef_hat","diamond","backpack","rubber_band","small_gift_box","big_gift_box","mystery_box","iron_box","drinks_box","dimentor_food_set","package_items","t_488","glitch","bear","heart","tea","coin","clover","mirror"].includes(id));
     const rewards=[pool[randomInt(0,pool.length-1)],pool[randomInt(0,pool.length-1)]];
     const results=await db.batch([
       db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id='wand'").bind(userId,slot),
