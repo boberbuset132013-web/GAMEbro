@@ -4,7 +4,8 @@ import {
   AUTO_CHAT_AI_MODEL,
   CHAT_AI_MODELS,
   DEFAULT_CHAT_AI_MODEL,
-  buildGamebroSystemPrompt,\n  buildPlayerStateFallback,
+  buildGamebroSystemPrompt,
+  buildPlayerStateFallback,
   selectChatAIModels,
 } from "../src/ai.js";
 
@@ -76,7 +77,8 @@ test("AI receives the current Telegram user's display name and username", () => 
   assert.match(prompt, /@example_username/);
 });
 
-\ntest("player state fallback answers balance, inventory, effects and normal balance questions", () => {
+
+test("player state fallback answers balance, inventory, effects and normal balance questions", () => {
   const state = [
     "Баланс: 1 250🌀.",
     "Голда: 2.0 (20 кусочков).",
@@ -86,7 +88,7 @@ test("AI receives the current Telegram user's display name and username", () => 
     "Купленные перки: 🏅 Медальон.",
     "Активные эффекты и статусы:",
     "Экипированный перк: 🏅 Медальон — +18% к награде за работу",
-  ].join("\\n");
+  ].join("\n");
   assert.match(buildPlayerStateFallback("какой у меня баланс?", state), /1 250/);
   assert.match(buildPlayerStateFallback("покажи инвентарь", state), /Кофе/);
   assert.match(buildPlayerStateFallback("какие эффекты активны?", state), /Медальон/);
