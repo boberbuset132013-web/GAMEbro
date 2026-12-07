@@ -727,12 +727,7 @@ async function handleProfile(message, user, env) {
     "SELECT COUNT(*) AS total FROM user_achievements WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
 
-  const isCreator = String(user.username || "").toLowerCase() === CREATOR_USERNAME.toLowerCase() ||
-    (env.CREATOR_TELEGRAM_ID && String(env.CREATOR_TELEGRAM_ID) === String(user.id));
-
-  const role = isCreator
-    ? '🎩 <b>Создатель бота</b> · <a href="https://t.me/' + CREATOR_USERNAME + '">@' + CREATOR_USERNAME + "</a>"
-    : "🎮 <b>Игрок</b>";
+  const role = "🎮 <b>Игрок</b>";
   const equipped = row.equipped_item ? escapeHtml(row.equipped_item) : "—";
   const description = row.description
     ? escapeHtml(row.description)
@@ -1051,12 +1046,10 @@ async function sendChunkedMessage(token,chatId,text,maxLength=3500,finalExtra={}
 
 async function handleStart(message,user,env,startPayload = "") {
   await checkBalanceAchievements(env.shop_db,user.id,message.chat.id,env);
-  const creatorLink = '<a href="https://t.me/' + CREATOR_USERNAME + '">@' + CREATOR_USERNAME + "</a>";
   const welcome = "🎮 <b>Добро пожаловать в GAMEbro!</b>\n\n" +
     "📋 Напиши <b>«меню»</b>, чтобы открыть главное меню и выбрать нужный раздел.\n" +
     "💰 Напиши <b>«работать»</b>, чтобы выполнить работу и получить очки 🌀.\n" +
-    "👤 Команда <b>«профиль»</b> покажет твой баланс и статистику.\n\n" +
-    "👑 Создатель: " + creatorLink;
+    "👤 Команда <b>«профиль»</b> покажет твой баланс и статистику.";
   await sendMessage(env.BOT_TOKEN,message.chat.id,welcome,mainMenuKeyboard(user.id));
 
   const groupLink = await verifyGroupStartPayload(startPayload,env);
@@ -1233,10 +1226,8 @@ async function signGroupPayload(idPart,env,actionCode="") {
 }
 
 async function handleMainMenu(message,user,env) {
-  const creatorLink = '<a href="https://t.me/' + CREATOR_USERNAME + '">@' + CREATOR_USERNAME + "</a>";
   const text = "🎮 <b>GAMEbro</b>  ·  <b>ИГРОВОЙ ЦЕНТР</b>\n" +
-    "━━━━━━━━━━━━━━━━━━━━\n" +
-    "👑 Создатель: " + creatorLink + "\n\n" +
+    "━━━━━━━━━━━━━━━━━━━━\n\n" +
     "Выбери нужный раздел. Все кнопки меню доступны только тому, кто его открыл.";
   await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,text,mainMenuKeyboard(user.id));
 }
@@ -1250,7 +1241,7 @@ async function showGamesMenu(message,user,env) {
   ] } };
   await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,
     "🎮 <b>ИГРЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n\n" +
-    "🎲 <b>Кубы</b> — три анимированные кости. Бесплатный бросок; победа приносит 200–300 очков, проигрыш не списывает баланс.\n\n" +
+    "🎲 <b>Кубы</b> — три анимированные кости. Бесплатный бросок; победа приносит 300–400 очков, проигрыш не списывает баланс.\n\n" +
     "⚔️ <b>Дуэли</b> — игра с ботом или вызов игрока.",
     keyboard);
 }
@@ -1293,7 +1284,7 @@ async function dispatchCallbackQuery(query, env) {
     if (destination) {
       try {
         await sendMessage(env.BOT_TOKEN, destination,
-          "⚠️ <b>Кнопка не выполнилась.</b>\nПопробуй ещё раз. Если ошибка повторяется, напиши создателю @Spamton_BigShot_hahaha.");
+          "⚠️ <b>Кнопка не выполнилась.</b>\nПопробуй ещё раз. Если ошибка повторяется, сообщи об ошибке через поддержку бота.");
       } catch (sendError) {
         console.error("Could not send callback error notice:", sendError?.message || "Unknown error");
       }
