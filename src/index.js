@@ -54,6 +54,7 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
   { command: "ai_settings", description: "Настройки ИИ группы" },
   { command: "ai_on", description: "Включить ИИ группы" },
   { command: "ai_off", description: "Выключить ИИ группы" },
+  { command: "search", description: "Поиск в интернете через ИИ" },
 ]);
 
 const COMMANDS = [
