@@ -73,7 +73,7 @@ const BOX_PRODUCTS = Object.freeze({
 });
 
 export function buildShopBoxesText() {
-  return "🎁 <b>ПОДАРКИ И БОКСЫ</b>\n\n" +
+  return "📦 <b>БОКСЫ И ПОДАРКИ</b>\n\n" +
     "🎁 Маленький подарок — 590🌀 (гарантированно +700🌀)\n" +
     "🎁 Большой подарок — 3 000🌀 (гарантированно +4 500🌀)\n" +
     "🧱 Железный ящик — 1 500🌀 (3 фиксированных предмета)\n" +
@@ -435,7 +435,7 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
       [btn("💰 +10 голды (100 000)", buyData(userId, "gold10"))],
       [btn("👑 VIP (120 голды)", buyData(userId, "vip"))],
       [btn("☑️ Синяя галочка (500 голды)", buyData(userId, "blue_check"))],
-      [btn("🎁 Подарки и боксы", pageData(userId, "boxes"))],
+      [btn("📦 Боксы и подарки", pageData(userId, "boxes"))],
       [btn("💎 Алмаз (3,5)", buyData(userId, "diamond")), btn("🎒 Рюкзак (2,0)", buyData(userId, "backpack"))],
       [btn("🏅 Перки", pageData(userId, "perks"))],
       [btn("🎒 Инвентарь", pageData(userId, "inventory"))],
