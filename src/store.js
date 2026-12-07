@@ -780,6 +780,63 @@ function itemLabel(itemId) {
   return "📦 " + String(itemId).replace(/_/g, " ");
 }
 
+export async function getPlayerAIContext(db, userId) {
+  await ensureStoreSchema(db);
+  const user = await getStoreUser(db, String(userId));
+  const now = Math.floor(Date.now() / 1000);
+  const [inventoryResult, perksResult] = await Promise.all([
+    db.prepare("SELECT slot,item_id,uses_left,expires_at FROM inventory WHERE telegram_id=? ORDER BY slot")
+      .bind(String(userId)).all(),
+    db.prepare("SELECT perk_id FROM user_perks WHERE telegram_id=? ORDER BY created_at")
+      .bind(String(userId)).all(),
+  ]);
+  const inventory = inventoryResult.results || [];
+  const perks = (perksResult.results || []).map((row) => row.perk_id);
+  const remaining = (until) => {
+    const seconds = Math.max(0, Number(until || 0) - now);
+    if (!seconds) return "";
+    const minutes = Math.ceil(seconds / 60);
+    return minutes >= 60
+      ? Math.floor(minutes / 60) + " ч " + (minutes % 60) + " мин"
+      : minutes + " мин";
+  };
+  const effects = [];
+  const equipped = String(user.equipped_item || "");
+  if (equipped) {
+    effects.push("Экипированный перк: " + itemLabel(equipped) + " — " +
+      (CATALOG[equipped]?.description || "описание эффекта отсутствует"));
+  } else {
+    effects.push("Экипированный перк: нет");
+  }
+  if (Number(user.vip_permanent || 0) === 1) effects.push("VIP: постоянно");
+  else if (Number(user.vip_until || 0) > now) effects.push("VIP: ещё " + remaining(user.vip_until));
+  if (Number(user.backpack_until || 0) > now) effects.push("Дополнительные слоты рюкзака: ещё " + remaining(user.backpack_until));
+  if (Number(user.rubber_band_until || 0) > now) effects.push("Резинка: активна ещё " + remaining(user.rubber_band_until));
+  if (Number(user.chef_buff_until || 0) > now) effects.push("Усиление повара: +15% к выплате за работу, ещё " + remaining(user.chef_buff_until));
+  if (Number(user.work_bonus_until || 0) > now) effects.push("Временный бонус к работе: +" + Number(user.work_bonus_amount || 0) + "🌀, ещё " + remaining(user.work_bonus_until));
+  if (Number(user.work_flat_until || 0) > now) effects.push("Фиксированная прибавка к работе: +" + Number(user.work_flat_amount || 0) + "🌀, ещё " + remaining(user.work_flat_until));
+  if (Number(user.shop_discount_until || 0) > now) effects.push("Скидка магазина: " + Number(user.shop_discount_pct || 0) + "%, ещё " + remaining(user.shop_discount_until));
+  if (effects.length === 1 && !equipped) effects.push("Другие временные эффекты: не обнаружены");
+
+  const inventoryLines = inventory.length
+    ? inventory.map((row) => {
+        const uses = row.uses_left === null || row.uses_left === undefined ? "" : " (" + Number(row.uses_left) + " использ.)";
+        const expires = Number(row.expires_at || 0) > now ? ", истекает через " + remaining(row.expires_at) : "";
+        return Number(row.slot) + ". " + itemLabel(row.item_id) + uses + expires;
+      })
+    : ["пусто"];
+  const goldBits = Number(user.gold_bits || 0);
+  return [
+    "Проверенные данные только текущего пользователя из игровой базы:",
+    "Баланс: " + formatNumber(user.balance) + "🌀.",
+    "Голда: " + (goldBits / 10).toFixed(1) + " (" + goldBits + " кусочков).",
+    "Инвентарь (" + inventory.length + " предметов):\\n" + inventoryLines.join("\\n"),
+    "Купленные перки: " + (perks.length ? perks.map(itemLabel).join(", ") : "нет") + ".",
+    "Активные эффекты и статусы:\\n" + effects.join("\\n"),
+  ].join("\\n");
+}
+
+
 export async function redeemPromoReward(db, userId, code, now = Math.floor(Date.now() / 1000)) {
   const normalized = String(code || "").trim().toUpperCase();
   const promo = await db.prepare(
