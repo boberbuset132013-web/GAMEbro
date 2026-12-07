@@ -434,6 +434,20 @@ async function initializeSchema(db) {
       "updated_at INTEGER NOT NULL DEFAULT 0" +
     ")",
   ).run();
+  const aiSettingsInfo = await db.prepare("PRAGMA table_info(chat_ai_settings)").all();
+  const aiSettingsColumns = new Set((aiSettingsInfo.results || []).map((column) => column.name));
+  const aiSettingsAdditions = [
+    ["persona", "TEXT NOT NULL DEFAULT 'default'"],
+    ["proactive_enabled", "INTEGER NOT NULL DEFAULT 0"],
+    ["proactive_message_count", "INTEGER NOT NULL DEFAULT 0"],
+    ["proactive_last_at", "INTEGER NOT NULL DEFAULT 0"],
+  ];
+  for (const [name, definition] of aiSettingsAdditions) {
+    if (!aiSettingsColumns.has(name)) {
+      await db.prepare("ALTER TABLE chat_ai_settings ADD COLUMN " + name + " " + definition).run();
+    }
+  }
+
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS chat_ai_messages (" +
       "id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, " +
@@ -1352,19 +1366,6 @@ async function getChatAISettings(db, chatId) {
   await db.prepare(
     "INSERT OR IGNORE INTO chat_ai_settings (chat_id, enabled, model_id, agree_mode, updated_at) VALUES (?, 0, ?, 'default', ?)",
   ).bind(id, DEFAULT_CHAT_AI_MODEL, Date.now()).run();
-  const aiSettingsInfo = await db.prepare("PRAGMA table_info(chat_ai_settings)").all();
-  const aiSettingsColumns = new Set((aiSettingsInfo.results || []).map((column) => column.name));
-  const aiSettingsAdditions = [
-    ["persona", "TEXT NOT NULL DEFAULT 'default'"],
-    ["proactive_enabled", "INTEGER NOT NULL DEFAULT 0"],
-    ["proactive_message_count", "INTEGER NOT NULL DEFAULT 0"],
-    ["proactive_last_at", "INTEGER NOT NULL DEFAULT 0"],
-  ];
-  for (const [name, definition] of aiSettingsAdditions) {
-    if (!aiSettingsColumns.has(name)) {
-      await db.prepare("ALTER TABLE chat_ai_settings ADD COLUMN " + name + " " + definition).run();
-    }
-  }
   const settings = await db.prepare("SELECT enabled, model_id, agree_mode, persona, proactive_enabled FROM chat_ai_settings WHERE chat_id = ?")
     .bind(id).first();
   const knownModel = settings?.model_id === AUTO_CHAT_AI_MODEL ||
@@ -1469,7 +1470,7 @@ async function handleChatAICallback(query, env) {
     return true;
   }
   if (action.startsWith("persona:")) {
-    const personaId = normalizeChatAIPersona(action.slice(8));
+    const personaId = action.slice(8);
     if (!CHAT_AI_PERSONAS.some((persona) => persona.id === personaId)) return true;
     await env.shop_db.prepare("UPDATE chat_ai_settings SET persona = ?, updated_at = ? WHERE chat_id = ?")
       .bind(personaId, Date.now(), String(chat.id)).run();
