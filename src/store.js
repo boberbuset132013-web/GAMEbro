@@ -130,7 +130,15 @@ async function initializeStoreSchema(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_user_perks_user ON user_perks(telegram_id)").run();
   const userInfo = await db.prepare("PRAGMA table_info(users)").all();
   const userColumns = new Set((userInfo.results || []).map((column) => column.name));
-  if (!userColumns.has("chef_buff_until")) await db.prepare("ALTER TABLE users ADD COLUMN chef_buff_until INTEGER NOT NULL DEFAULT 0").run();
+  const effectColumns = [
+    ["chef_buff_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["work_bonus_until", "INTEGER NOT NULL DEFAULT 0"], ["work_bonus_amount", "INTEGER NOT NULL DEFAULT 0"],
+    ["work_flat_until", "INTEGER NOT NULL DEFAULT 0"], ["work_flat_amount", "INTEGER NOT NULL DEFAULT 0"],
+    ["shop_discount_until", "INTEGER NOT NULL DEFAULT 0"], ["shop_discount_pct", "INTEGER NOT NULL DEFAULT 0"],
+  ];
+  for (const [name, definition] of effectColumns) {
+    if (!userColumns.has(name)) await db.prepare("ALTER TABLE users ADD COLUMN " + name + " " + definition).run();
+  }
 
   // Preserve legacy balances where only the decimal gold column was populated.
   await db.prepare("UPDATE users SET gold_bits = CAST(ROUND(gold * 10) AS INTEGER) WHERE gold_bits = 0 AND gold > 0").run();
@@ -637,7 +645,8 @@ async function hasOwnedPerk(db, userId, perkId) {
 async function getStoreUser(db, userId) {
   const user = await db.prepare(
     "SELECT telegram_id, balance, gold, gold_bits, equipped_item, vip_permanent, vip_until, " +
-    "blue_check, backpack_until, rubber_band_until FROM users WHERE telegram_id = ?",
+    "blue_check, backpack_until, rubber_band_until, chef_buff_until, work_bonus_until, work_bonus_amount, " +
+    "work_flat_until, work_flat_amount, shop_discount_until, shop_discount_pct FROM users WHERE telegram_id = ?",
   ).bind(userId).first();
   if (!user) throw new Error("Player profile does not exist.");
   return user;
