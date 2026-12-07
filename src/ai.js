@@ -87,8 +87,10 @@ export function buildPlayerStateFallback(promptText, playerState) {
     return "Твой инвентарь:\n" + (takeSection("Инвентарь (", "Купленные перки:") || "Информация об инвентаре не найдена.");
   }
   if (/(?:эффект|перки|перк|баф|усилени)/i.test(question)) {
-    return "Твои перки и активные эффекты:\n" +
-      (takeSection("Купленные перки:") + "\n" + takeSection("Активные эффекты и статусы:") || "Активные эффекты не найдены.");
+    const perks = takeSection("Купленные перки:", "Активные эффекты и статусы:");
+    const effects = takeSection("Активные эффекты и статусы:");
+    const details = [perks, effects].filter(Boolean).join("\n");
+    return "Твои перки и активные эффекты:\n" + (details || "Активные эффекты не найдены.");
   }
   if (/(?:баланс|сколько.{0,25}(?:очк|денег|голд)|голд)/i.test(question)) {
     return lines.filter((line) => /^(?:Баланс:|Голда:|Купленные перки:)/.test(line)).join("\n") || "Не удалось прочитать баланс.";
