@@ -57,6 +57,16 @@ test("AI does not label unrelated users as the creator", () => {
 });
 
 
+test("AI can use live player balance, inventory, and effects without repeating bot references", () => {
+  const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0], {
+    playerState: "Баланс: 250🌀. Инвентарь: 2 предмета. Активные эффекты: медальон.",
+  });
+  assert.match(prompt, /Баланс: 250🌀/);
+  assert.match(prompt, /Инвентарь: 2 предмета/);
+  assert.match(prompt, /Активные эффекты: медальон/);
+  assert.match(prompt, /Не начинай каждый ответ с упоминания GAMEbro/);
+});
+
 test("AI receives the current Telegram user's display name and username", () => {
   const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0], {
     displayName: "Example User",
