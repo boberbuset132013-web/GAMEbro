@@ -21,8 +21,8 @@ test("shop boxes page lists fishing crate milestones and actual rewards", () => 
   ]) {
     assert.ok(text.includes(expected), "missing catalog content: " + expected);
   }
-  assert.match(text, /300–1[\\s\\u00a0\\u202f]?200🌀/);
-  assert.match(text, /15[\\s\\u00a0\\u202f]?000–50[\\s\\u00a0\\u202f]?000🌀/);
+  assert.match(text, /300–1[\s\u00a0\u202f]?200🌀/);
+  assert.match(text, /15[\s\u00a0\u202f]?000–50[\s\u00a0\u202f]?000🌀/);
   assert.match(text, /не покупаются за очки/);
 });
 
