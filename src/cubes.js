@@ -1,5 +1,4 @@
 const CUBES_COOLDOWN_SECONDS = 60;
-const CUBES_COST = 50;
 const CUBES_WIN_THRESHOLD = 13;
 const CUBES_REWARD_MIN = 200;
 const CUBES_REWARD_MAX = 300;
@@ -19,7 +18,7 @@ export function resolveCubesRoll(dice, reward = 0) {
   if (won && (!Number.isInteger(reward) || reward < CUBES_REWARD_MIN || reward > CUBES_REWARD_MAX)) {
     throw new RangeError("Winning reward must be between 200 and 300.");
   }
-  return { dice: [...dice], total, won, cost: CUBES_COST, reward: won ? reward : 0 };
+  return { dice: [...dice], total, won, reward: won ? reward : 0 };
 }
 
 export async function handleCubesMessage(message, env) {
@@ -48,19 +47,6 @@ export async function handleCubesMessage(message, env) {
     return true;
   }
 
-  const debit = await db.prepare(
-    "UPDATE users SET balance = balance - ? WHERE telegram_id = ? AND balance >= ?",
-  ).bind(CUBES_COST, userId, CUBES_COST).run();
-
-  if (Number(debit.meta?.changes || 0) === 0) {
-    await db.prepare("DELETE FROM cube_cooldowns WHERE telegram_id = ? AND last_played_at = ?")
-      .bind(userId, now).run();
-    const user = await db.prepare("SELECT balance FROM users WHERE telegram_id = ?").bind(userId).first();
-    await sendMessage(env.BOT_TOKEN, message.chat.id,
-      "🎲 Для игры нужно 50🌀. Твой баланс: " + formatNumber(user?.balance || 0) + "🌀.");
-    return true;
-  }
-
   const dice = [];
   try {
     for (let index = 0; index < 3; index += 1) {
@@ -68,8 +54,6 @@ export async function handleCubesMessage(message, env) {
       dice.push(result.dice.value);
     }
   } catch (error) {
-    await db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ?")
-      .bind(CUBES_COST, userId).run();
     await db.prepare("DELETE FROM cube_cooldowns WHERE telegram_id = ? AND last_played_at = ?")
       .bind(userId, now).run();
     throw error;
@@ -86,7 +70,7 @@ export async function handleCubesMessage(message, env) {
   const diceFaces = dice.map((value) => ["⚀","⚁","⚂","⚃","⚄","⚅"][value - 1]).join(" + ");
   const outcomeText = outcome.won
     ? "🎉 <b>Победа!</b> Начислено: <b>+" + outcome.reward + "🌀</b>"
-    : "Не хватило до победы. Списано <b>50🌀</b> за попытку.";
+    : "В этот раз победы нет. Очки не списываются.";
   await sendMessage(env.BOT_TOKEN, message.chat.id,
     "🎲 <b>КУБЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n" +
     diceFaces + " = <b>" + outcome.total + "</b>\n\n" +
