@@ -1132,7 +1132,7 @@ function getGroupStartActionCode(command,rawText) {
   if (command.startsWith("дуэль")) return "duel";
   const codes = {
     меню: "menu", работать: "work", фарма: "work",
-    профиль: "profile", "мой профиль": "profile",
+    профиль: "profile", "мой профиль": "profile", "стереть память": "forget",
     магазин: "shop", shop: "shop", инвентарь: "inventory",
     промокод: "promo", "промокоды дня": "daily",
     ачивки: "achievements", ачивка: "achievements", достижения: "achievements",
