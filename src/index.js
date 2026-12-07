@@ -1405,7 +1405,7 @@ async function showChatAISettings(chat, user, env, messageId=null) {
     "Модель: <b>" + escapeHtml(modelLabel) + "</b>\n" +
     "Характер: <b>" + escapeHtml(persona.label) + "</b>\n" +
     "Самостоятельные реплики: <b>" + (proactive ? "Включены" : "Выключены") + "</b>\n\n" +
-    "ИИ не обязан упоминать GAMEbro в каждом ответе. Самостоятельные реплики редкие и включаются отдельно. При включении временно используется контекст из последних 5 сообщений; после анализа он очищается.",
+    "ИИ не обязан упоминать GAMEbro в каждом ответе. Самостоятельные реплики редкие и включаются отдельно. При включении временно используется контекст из последних сообщений (до 1800 символов); после анализа он очищается.",
     { reply_markup: { inline_keyboard: [
       [button(enabled ? "Выключить ИИ" : "Включить ИИ", enabled ? "toggle_off" : "toggle_on")],
       [button("Смена характера", "persona")],
@@ -1531,7 +1531,7 @@ async function maybeHandleProactiveAIMessage(message, env, rawText) {
   const senderName = [message.from?.first_name, message.from?.last_name].filter(Boolean).join(" ") ||
     (message.from?.username ? "@" + message.from.username : "Участник");
   const senderLabel = message.from?.username ? senderName + " (@" + message.from.username + ")" : senderName;
-  const bufferedLine = "\\n" + senderLabel + ": " + text.replace(/\\s+/g, " ").slice(0, 360);
+  const bufferedLine = "\n" + senderLabel + ": " + text.replace(/\s+/g, " ").slice(0, 360);
   await env.shop_db.prepare(
     "UPDATE chat_ai_settings SET proactive_message_count = proactive_message_count + 1, " +
     "proactive_context = substr(proactive_context || ?, -1800) " +
