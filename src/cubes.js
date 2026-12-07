@@ -84,7 +84,7 @@ export async function handleCubesMessage(message, env) {
     ? "🎉 <b>Победа!</b> Начислено: <b>+" + outcome.reward + "🌀</b>"
     : "В этот раз победы нет. Ставка −" + CUBES_COST + "🌀.";
   await sendMessage(env.BOT_TOKEN, message.chat.id,
-    "🎲 <b>КУБЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n" +
+    "🎲 <b>КУБЫ GAMEbro</b>\n💸 Стоимость броска: −" + CUBES_COST + "🌀\n━━━━━━━━━━━━━━━━\n" +
     diceFaces + " = <b>" + outcome.total + "</b>\n\n" +
     outcomeText + "\n" +
     "💰 Баланс: <b>" + formatNumber(user?.balance || 0) + "🌀</b>\n" +
