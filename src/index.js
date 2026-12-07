@@ -3,6 +3,7 @@ import { ensureStoreSchema, handleStoreCallback, handleStoreMessage, isStoreMess
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
 import { CHAT_AI_MODELS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, selectChatAIModels, buildGamebroSystemPrompt } from "./ai.js";
+import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 
 const BOT_VERSION = "1.0.0";
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
@@ -19,6 +20,7 @@ const GROUP_START_ACTIONS = Object.freeze({
   menu: { command: "меню", purpose: "открыть главное меню" },
   work: { command: "работать", purpose: "получить игровые очки" },
   profile: { command: "профиль", purpose: "посмотреть свой профиль и баланс" },
+  forget: { command: "стереть память", purpose: "удалить все свои воспоминания ИИ во всех чатах" },
   shop: { command: "магазин", purpose: "открыть магазин" },
   inventory: { command: "инвентарь", purpose: "посмотреть свои предметы" },
   remove_perk: { command: "снять перк", purpose: "снять экипированный перк" },
@@ -43,7 +45,7 @@ const COMMANDS = [
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
   "создатели", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
-  "настройка бота", "настройки бота", "настройка ии", "настройки ии",
+  "настройка бота", "настройки бота", "настройка ии", "настройки ии", "стереть память",
   "включить ии", "выключить ии", "ai_settings", "ai_on", "ai_off",
 ];
 
@@ -438,6 +440,19 @@ async function initializeSchema(db) {
     ")",
   ).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_chat_ai_messages_chat ON chat_ai_messages(chat_id, id DESC)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_chat_ai_messages_user ON chat_ai_messages(user_id, id DESC)").run();
+  // Attribute legacy assistant replies to the latest user message in the same chat.
+  // This allows one player to erase their own AI history without affecting others.
+  await db.prepare(
+    "UPDATE chat_ai_messages SET user_id = (" +
+      "SELECT previous.user_id FROM chat_ai_messages AS previous " +
+      "WHERE previous.chat_id = chat_ai_messages.chat_id AND previous.role = 'user' " +
+      "AND previous.id < chat_ai_messages.id ORDER BY previous.id DESC LIMIT 1" +
+    ") WHERE role = 'assistant' AND user_id = '0' AND EXISTS (" +
+      "SELECT 1 FROM chat_ai_messages AS previous WHERE previous.chat_id = chat_ai_messages.chat_id " +
+      "AND previous.role = 'user' AND previous.id < chat_ai_messages.id" +
+    ")"
+  ).run();
 
   // Remove promo codes from the previous release that awarded perks or upgrades.
   // Keep the user's existing inventory untouched.
@@ -495,6 +510,15 @@ async function handleUpdate(update, env) {
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed) return;
   await ensureSchema(env.shop_db);
   await ensureUser(env.shop_db, message.from);
+
+  if (command === "стереть память") {
+    const deleted = await clearChatAIMemory(env.shop_db, message.from.id);
+    await sendMessage(env.BOT_TOKEN, message.chat.id,
+      deleted > 0
+        ? "🧹 Память ИИ очищена. Удалено записей: " + deleted + "."
+        : "🧹 У ИИ не было сохранённых воспоминаний о тебе.");
+    return;
+  }
 
   if (aiSettingsCommand || aiEnableCommand || aiDisableCommand) {
     if (!["group", "supergroup"].includes(message.chat.type)) {
@@ -1108,7 +1132,7 @@ function getGroupStartActionCode(command,rawText) {
   if (command.startsWith("дуэль")) return "duel";
   const codes = {
     меню: "menu", работать: "work", фарма: "work",
-    профиль: "profile", "мой профиль": "profile",
+    профиль: "profile", "мой профиль": "profile", "стереть память": "forget",
     магазин: "shop", shop: "shop", инвентарь: "inventory",
     промокод: "promo", "промокоды дня": "daily",
     ачивки: "achievements", ачивка: "achievements", достижения: "achievements",
@@ -1433,24 +1457,18 @@ async function handleGroupAIMessage(message, env, rawText) {
   }
 
   try {
-    const historyResult = await env.shop_db.prepare(
-      "SELECT role, content FROM chat_ai_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 10",
-    ).bind(String(message.chat.id)).all();
-    const history = (historyResult.results || []).reverse().map((row) => ({
-      role: row.role,
-      content: row.content,
-    }));
+    const history = await getChatAIMemory(env.shop_db, message.chat.id, message.from.id);
     const generated = await runChatAIWithProgress(env, message, senderTag, models, history, promptText);
     const answer = generated.answer;
     await env.shop_db.prepare(
       "INSERT INTO chat_ai_messages (chat_id, user_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)",
     ).bind(String(message.chat.id), String(message.from.id), promptText.slice(0, 3000), Date.now()).run();
     await env.shop_db.prepare(
-      "INSERT INTO chat_ai_messages (chat_id, user_id, role, content, created_at) VALUES (?, '0', 'assistant', ?, ?)",
-    ).bind(String(message.chat.id), answer.slice(0, 4000), Date.now()).run();
+      "INSERT INTO chat_ai_messages (chat_id, user_id, role, content, created_at) VALUES (?, ?, 'assistant', ?, ?)",
+    ).bind(String(message.chat.id), String(message.from.id), answer.slice(0, 4000), Date.now()).run();
     await env.shop_db.prepare(
-      "DELETE FROM chat_ai_messages WHERE chat_id = ? AND id NOT IN (SELECT id FROM chat_ai_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 20)",
-    ).bind(String(message.chat.id), String(message.chat.id)).run();
+      "DELETE FROM chat_ai_messages WHERE chat_id = ? AND user_id = ? AND id NOT IN (SELECT id FROM chat_ai_messages WHERE chat_id = ? AND user_id = ? ORDER BY id DESC LIMIT 20)",
+    ).bind(String(message.chat.id), String(message.from.id), String(message.chat.id), String(message.from.id)).run();
     await sendMessage(env.BOT_TOKEN, message.chat.id, senderTag + "\n" + escapeHtml(answer.slice(0, 4000)), {
       ...(message.message_id ? { reply_to_message_id: message.message_id } : {}),
     });
@@ -1707,6 +1725,7 @@ async function handleHelp(message,env) {
     "📊 <code>дуэль стата</code> — личная статистика дуэлей\n"+
     "🏆 <code>топ дуэлей</code> — рейтинг чата по победам\n"+
     "👤 <code>профиль</code> — посмотреть профиль\n"+
+    "🧠 <code>стереть память</code> — удалить все свои воспоминания ИИ во всех чатах\n"+
     "📝 <code>+описание текст</code> — изменить описание\n"+
     "🎁 <code>передать очки 100</code> — передать очки ответом на сообщение\n"+
     "🎁 <code>передать очки 100 @username</code> — передать по username\n"+
