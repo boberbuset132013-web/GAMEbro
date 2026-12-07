@@ -1441,6 +1441,7 @@ async function handleGroupAIMessage(message, env, rawText) {
   const promptText = rawText
     .replace(/^бот(?:[\s,:!?-]+|$)/i, "")
     .replace(/^\/ai(?:@\w+)?(?:\s+|$)/i, "")
+    .replace(/^\/search(?:@\w+)?(?:\s+|$)/i, "")
     .trim() ||
     (message.reply_to_message?.from?.is_bot ? rawText : "");
   if (!promptText) return;
@@ -1463,6 +1464,9 @@ async function handleGroupAIMessage(message, env, rawText) {
       webResults: webSearch?.items || [],
     });
     const answer = generated.answer;
+    const sourceFooter = webSearch?.items?.length
+      ? "\n\nИсточники:\n" + webSearch.items.map((item) => item.url).filter(Boolean).join("\n")
+      : webSearch?.error ? "\n\nПоиск в интернете не сработал: " + webSearch.error : "";
     await env.shop_db.prepare(
       "INSERT INTO chat_ai_messages (chat_id, user_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)",
     ).bind(String(message.chat.id), String(message.from.id), promptText.slice(0, 3000), Date.now()).run();
@@ -1472,7 +1476,7 @@ async function handleGroupAIMessage(message, env, rawText) {
     await env.shop_db.prepare(
       "DELETE FROM chat_ai_messages WHERE chat_id = ? AND user_id = ? AND id NOT IN (SELECT id FROM chat_ai_messages WHERE chat_id = ? AND user_id = ? ORDER BY id DESC LIMIT 20)",
     ).bind(String(message.chat.id), String(message.from.id), String(message.chat.id), String(message.from.id)).run();
-    await sendMessage(env.BOT_TOKEN, message.chat.id, senderTag + "\n" + escapeHtml(answer.slice(0, 4000)), {
+    await sendMessage(env.BOT_TOKEN, message.chat.id, senderTag + "\n" + escapeHtml((answer + sourceFooter).slice(0, 4000)), {
       ...(message.message_id ? { reply_to_message_id: message.message_id } : {}),
     });
   } catch (error) {
@@ -1487,7 +1491,7 @@ async function handleGroupAIMessage(message, env, rawText) {
 }
 
 function shouldSearchWeb(rawText, promptText) {
-  return /^\\/search(?:@\\w+)?(?:\\s|$)/i.test(String(rawText || "")) ||
+  return /^\/search(?:@\w+)?(?:\s|$)/i.test(String(rawText || "")) ||
     /(?:найди|поищи|проверь|посмотри|узнай).{0,35}(?:в интернете|в сети|онлайн|в вебе)|(?:поиск в интернете|загугли|свежие новости)/i.test(String(promptText || ""));
 }
 
@@ -1512,8 +1516,8 @@ async function searchInternet(ai, query) {
 
 function formatWebSearchResults(items) {
   return items.map((item, index) =>
-    (index + 1) + ". " + item.title + "\\nURL: " + item.url + "\\n" + item.description
-  ).join("\\n\\n").slice(0, 5000);
+    (index + 1) + ". " + item.title + "\nURL: " + item.url + "\n" + item.description
+  ).join("\n\n").slice(0, 5000);
 }
 
 async function runChatAIWithProgress(env, message, senderTag, models, history, promptText, context = {}) {
@@ -1560,7 +1564,7 @@ async function runChatAIWithProgress(env, message, senderTag, models, history, p
               creatorTelegramId: env.CREATOR_TELEGRAM_ID,
             }) },
             ...history,
-            ...(context.webResults?.length ? [{ role: "system", content: "Свежие результаты веб-поиска. Используй только сведения из них, когда отвечаешь о текущих фактах; в конце ответа перечисли ссылки на подходящие источники.\\n" + formatWebSearchResults(context.webResults) }] : []),
+            ...(context.webResults?.length ? [{ role: "system", content: "Свежие результаты веб-поиска. Используй только сведения из них, когда отвечаешь о текущих фактах; в конце ответа перечисли ссылки на подходящие источники.\n" + formatWebSearchResults(context.webResults) }] : []),
             { role: "user", content: promptText.slice(0, 3000) },
           ],
           max_tokens: 350,
