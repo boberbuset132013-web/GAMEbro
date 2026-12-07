@@ -701,13 +701,8 @@ async function handleWork(message, user, env) {
     message.chat.id,
     "✅ <b>РАБОТА ЗАСЧИТАНА!</b>\n" +
       "⏳ Следующая работа через <b>" + formatDuration(workCooldown) + "</b>\n" +
-      "💰 Базовая выплата: <b>" + formatNumber(reward) + "🌀</b>" +
-      (perkBonus ? "\n🧢 Бонус шапки: +" + formatNumber(perkBonus) + "🌀" : "") +
-      (medallionBonus ? "\n🏅 Бонус экипированного медальона (+18%): +" + formatNumber(medallionBonus) + "🌀" : "") +
-      (nextWorkBonus ? "\n🎁 Разовый бонус предмета: +" + formatNumber(nextWorkBonus) + "🌀" : "") +
-      (flatWorkBonus ? "\n✨ Бонус предмета: +" + formatNumber(flatWorkBonus) + "🌀" : "") +
-      (chefBuffBonus ? "\n👨‍🍳 Бонус повара (+15%): +" + formatNumber(chefBuffBonus) + "🌀" : "") + bonusExplanation + "\n" +
-      "✅ Получено за работу: <b>" + formatNumber(totalReward) + "🌀</b>\n" +
+      "💰 Выплата за работу: <b>" + formatNumber(totalReward) + "🌀</b>\n" +
+      (subtotal + chefBuffBonus > WORK_REWARD_MAX ? "ℹ️ Бонусы учтены в пределах максимума 300🌀.\n" : "") +
       "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>",
   );
 
