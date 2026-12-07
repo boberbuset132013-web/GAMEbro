@@ -10,6 +10,7 @@ import {
   normalizeChatAIPersona,
   buildGamebroSystemPrompt,
   buildPlayerStateFallback,
+  asksAboutOwnPlayerState,
   selectChatAIModels,
 } from "../src/ai.js";
 
@@ -127,4 +128,20 @@ test("AI persona and proactive settings callbacks are validated", () => {
   const proactive = chatAICallbackData("12345", "proactive_on");
   assert.deepEqual(parseChatAICallback(proactive), { ownerId: "12345", action: "proactive_on" });
   assert.throws(() => chatAICallbackData("12345", "persona:unknown!"));
+});
+
+test("own player data is fetched for personal questions but not other players or general item catalog questions", () => {
+  assert.equal(asksAboutOwnPlayerState("какой у меня баланс?"), true);
+  assert.equal(asksAboutOwnPlayerState("что у меня за эффекты?"), true);
+  assert.equal(asksAboutOwnPlayerState("какие предметы у меня есть?"), true);
+  assert.equal(asksAboutOwnPlayerState("покажи инвентарь"), true);
+  assert.equal(asksAboutOwnPlayerState("какой баланс у @another_user?"), false);
+  assert.equal(asksAboutOwnPlayerState("какие эффекты у него?"), false);
+  assert.equal(asksAboutOwnPlayerState("какие предметы есть в магазине?"), false);
+});
+
+test("fallback never substitutes the current user's private data for another player", () => {
+  const state = "Баланс: 1 250🌀.\\nИнвентарь (1 предмет):\\n1. Кофе";
+  assert.equal(buildPlayerStateFallback("какой баланс у @another_user?", state), null);
+  assert.equal(buildPlayerStateFallback("что у него в инвентаре?", state), null);
 });
