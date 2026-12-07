@@ -55,3 +55,13 @@ test("AI does not label unrelated users as the creator", () => {
   const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0], { username: "another_user", telegramId: "456" });
   assert.match(prompt, /Не называй текущего собеседника создателем/);
 });
+
+
+test("AI receives the current Telegram user's display name and username", () => {
+  const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0], {
+    displayName: "Example User",
+    username: "example_username",
+  });
+  assert.match(prompt, /Example User/);
+  assert.match(prompt, /@example_username/);
+});
