@@ -521,7 +521,7 @@ async function handleUpdate(update, env) {
   const proactiveCandidate = ["group", "supergroup"].includes(message.chat.type) &&
     !message.from.is_bot && rawText.length >= 12 && !rawText.startsWith("/") &&
     !COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
-    !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate &&
+    !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !promoInputCandidate &&
     !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed;
   if (!COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !promoInputCandidate &&
@@ -579,9 +579,9 @@ async function handleUpdate(update, env) {
   }
   if (await handlePromoSessionInput(message, message.from, env)) return;
 
-  if (isFishingMessage(rawText)) {
+  if (isFishingMessage(rawText) || command === "fish") {
     await ensureStoreSchema(env.shop_db);
-    await handleFishingMessage(message, env, awardAchievement);
+    await handleFishingMessage({ ...message, text: command === "fish" ? "рыбалка" : rawText }, env, awardAchievement);
     return;
   }
   if (await handleMinesweeperMessage(message, env)) return;
