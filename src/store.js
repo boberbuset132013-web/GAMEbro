@@ -24,14 +24,10 @@ const CATALOG = {
   lollipop: { emoji: "🍭", title: "Леденец", description: "−8 минут к перезарядке работы" },
   soda_hat: { emoji: "🧢", title: "Шапка", description: "Работа доступна в 2 раза быстрее и +300 к награде" },
   chef_hat: { emoji: "👨‍🍳", title: "Повар", description: "Еда даёт +50🌀 и +15% к выплатам за работу на 10 минут" },
-  small_gift_box: { emoji: "🎁", title: "Малый подарок" }, big_gift_box: { emoji: "🎁", title: "Большой подарок" },
-  mystery_box: { emoji: "📦", title: "Таинственный бокс" }, iron_box: { emoji: "🧱", title: "Железный ящик" }, drinks_box: { emoji: "🥤", title: "Короб напитков" },
   // Обычные предметы из переданного items.py. Эффекты старого бота здесь не предполагаются.
   bear: { emoji: "🧸", title: "Плюшевый медведь" },
   coffee: { emoji: "☕", title: "Кофе" },
   tea: { emoji: "🍵", title: "Чай с щепоткой везения" },
-  beer: { emoji: "🍺", title: "Пивасик" },
-  pistol: { emoji: "🔫", title: "Пистолет" },
   chocolate: { emoji: "🍫", title: "Шоколад" },
   lemonade: { emoji: "🥤", title: "Лимонад" },
   coin: { emoji: "🪙", title: "Монета удачи" },
@@ -43,7 +39,6 @@ const CATALOG = {
   wand: { emoji: "🪄", title: "Волшебная палочка" },
   heart: { emoji: "❤️", title: "Сердце" },
   dimentor_tea: { emoji: "🍵", title: "«Чай от Диментора?!»" },
-  dimentor_food_set: { emoji: "🍽️", title: "Комплект еды Диментора" },
   dimentor_burger: { emoji: "🍔", title: "Бургер Диментора" },
   dimentor_sandwich: { emoji: "🥪", title: "Бутерброд Диментора" },
   dimentor_lunch: { emoji: "🍱", title: "Обед Диментора" },
@@ -51,13 +46,9 @@ const CATALOG = {
   dimentor_chocolate: { emoji: "🍫", title: "Шоколадный Диментор" },
   spaghetti: { emoji: "🍝", title: "Спагетти от Диментора" },
   package_items: { emoji: "📦", title: "Пакет предметов" },
-  pills_jar: { emoji: "💊", title: "Банка таблеток" },
   mirror: { emoji: "🪞", title: "Зеркало" },
   suspicious_eye: { emoji: "👁️", title: "Подозрительно выглядящий глаз" },
   glasses: { emoji: "👓", title: "Очки" },
-  dice_of_fate: { emoji: "🎲", title: "Кость судьбы" },
-  crystal_ball: { emoji: "🔮", title: "Хрустальный шар" },
-  chaos_potion: { emoji: "🧪", title: "Зелье хаоса" },
   kfc_wings_box: { emoji: "🍗", title: "Бокс крылышек из КФС" },
   first_aid_kit: { emoji: "🧰", title: "Аптечка" },
   yellow_light_jar: { emoji: "🫙", title: "Банка с жёлтым светом" },
@@ -69,13 +60,9 @@ const CATALOG = {
   glitch: { emoji: "", title: "Г▲ИТ4" },
 };
 const PROMO_ELIGIBLE_ITEMS = new Set(["bear", "coffee", "tea", "chocolate", "lemonade"]);
-const BOX_PRODUCTS = { small_gift:{itemId:"small_gift_box",title:"Малый подарок",price:590}, big_gift:{itemId:"big_gift_box",title:"Большой подарок",price:3000}, mystery_box:{itemId:"mystery_box",title:"Таинственный бокс",price:8000}, iron_box:{itemId:"iron_box",title:"Железный ящик",price:1500}, drinks_box:{itemId:"drinks_box",title:"Короб напитков",price:2500}, dimentor_food_set:{itemId:"dimentor_food_set",title:"Комплект еды Диментора",price:3500} };
-const BOX_ITEM_TO_SKU = Object.fromEntries(Object.entries(BOX_PRODUCTS).map(([sku,p])=>[p.itemId,sku]));
-const IRON_BOX_POOL = ["laptop","milkshake","wand","heart","dimentor_tea"];
-const DRINKS_POOL = ["tea","beer","lemonade","coffee","milkshake"];
-const MYSTERY_POOL = ["pills_jar","suspicious_eye","dice_of_fate","mirror","crystal_ball","chaos_potion"];
-const DIMENTOR_FOOD_WEIGHTS = [["dimentor_burger",25],["dimentor_sandwich",25],["dimentor_lunch",18],["dimentor_coffee",15],["dimentor_chocolate",8],["dimentor_tea",6],["spaghetti",3]];
-const EDIBLE_ITEMS = new Set(["beer","chocolate","lemonade","coffee","tea","milkshake","dimentor_tea","dimentor_burger","dimentor_sandwich","dimentor_lunch","dimentor_coffee","dimentor_chocolate","spaghetti"]);
+const EDIBLE_ITEMS = new Set(["chocolate","lemonade","coffee","tea","milkshake","dimentor_tea","dimentor_burger","dimentor_sandwich","dimentor_lunch","dimentor_coffee","dimentor_chocolate","spaghetti"]);
+
+export const SHOP_RANDOM_BOXES_ENABLED = false;
 
 const BASE_SLOTS = 20;
 const VIP_EXTRA_SLOTS = 10;
@@ -196,7 +183,7 @@ export async function handleStoreMessage(message, env) {
     const rows = await env.shop_db.prepare("SELECT slot,item_id,uses_left FROM inventory WHERE telegram_id=? AND slot IN (?,?)").bind(userId,first,second).all();
     const selected = new Map((rows.results||[]).map(row=>[Number(row.slot),row]));
     const one=selected.get(first), two=selected.get(second);
-    if(!one||!two||one.item_id===two.item_id) {
+    if(!one||!two||one.item_id===two.item_id||["beer","pistol","pills_jar","dice_of_fate","crystal_ball","chaos_potion","small_gift_box","big_gift_box","mystery_box","iron_box","drinks_box","dimentor_food_set"].includes(one.item_id)||["beer","pistol","pills_jar","dice_of_fate","crystal_ball","chaos_potion","small_gift_box","big_gift_box","mystery_box","iron_box","drinks_box","dimentor_food_set"].includes(two.item_id)) {
       await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:message.chat.id,text:"Оба слота должны содержать разные предметы."});
       return true;
     }
@@ -212,8 +199,8 @@ export async function handleStoreMessage(message, env) {
     }
     try {
       await env.shop_db.batch([
-        env.shop_db.prepare("INSERT INTO inventory (telegram_id,slot,item_id,uses_left) VALUES (?,?,?,?)").bind(userId,free[0],one.item_id,one.item_id==="pills_jar"?5:null),
-        env.shop_db.prepare("INSERT INTO inventory (telegram_id,slot,item_id,uses_left) VALUES (?,?,?,?)").bind(userId,free[1],two.item_id,two.item_id==="pills_jar"?5:null),
+        env.shop_db.prepare("INSERT INTO inventory (telegram_id,slot,item_id,uses_left) VALUES (?,?,?,?)").bind(userId,free[0],one.item_id,null),
+        env.shop_db.prepare("INSERT INTO inventory (telegram_id,slot,item_id,uses_left) VALUES (?,?,?,?)").bind(userId,free[1],two.item_id,null),
         env.shop_db.prepare("DELETE FROM app_state WHERE key = ?").bind(key),
       ]);
     } catch {
@@ -308,7 +295,7 @@ async function ensureStoreUser(db, user) {
 
 async function showPage(env, chatId, userId, page, messageId = null, notice = "") {
   // Old callbacks may still point to the removed "limits" page.
-  if (page === "limits") page = "shop";
+  if (page === "limits" || page === "archive") page = "shop";
   const db = env.shop_db;
   const user = await getStoreUser(db, userId);
   const balance = formatNumber(user.balance);
@@ -318,20 +305,7 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
   let text = "";
   let keyboard = [];
 
-  if (page === "archive") {
-    text = "📦 <b>НАБОРЫ И ЯЩИКИ</b>\n\n" +
-      "🎁 <b>Малый подарок — 590🌀</b>\n32%: 500–900🌀; 14% медведь; 14% кофе; 11% шоколад; 9% лимонад; 6% монета; 5% флешка; 5% энергетик; 4% клевер.\n\n" +
-      "🎁 <b>Большой подарок — 3 000🌀</b>\n28%: 3 800–5 900🌀; 12% чай; 11% пиво; 10% пистолет; 12% лимонад; 7% монета; 6% флешка; 8% энергетик; 6% клевер.\n\n" +
-      "🧱 <b>Железный ящик — 1 500🌀</b>\n3 выбора из: ноутбук, молочный коктейль, палочка, сердце, чай Диментора.\n\n" +
-      "🥤 <b>Короб напитков — 2 500🌀</b>\n3 выбора из: чай, пиво, лимонад, кофе, молочный коктейль.\n\n" +
-      "📦 <b>Таинственный бокс — 8 000🌀</b>\n3 независимых выбора из: банка таблеток (5 использований), глаз, кость судьбы, зеркало, хрустальный шар, зелье хаоса. Повторы возможны.\n\n" +
-      "🍽️ <b>Комплект еды Диментора — 3 500🌀</b>\n3 блюда; шансы каждого выбора: бургер 25%, бутерброд 25%, обед 18%, кофе 15%, шоколад 8%, чай Диментора 6%, спагетти 3%.\n\n" +
-      "Купи набор, затем открой его из инвентаря. Еду можно применить с перком «Повар»: +50🌀 и +15% к выплатам за работу на 10 минут.";
-    keyboard = [
-      [btn("⬅️ Магазин", pageData(userId, "shop")), btn("🎒 Инвентарь", pageData(userId, "inventory"))],
-      [btn("📋 Главное меню", "gm:" + userId + ":home")],
-    ];
-  } else if (page === "perks") {
+  if (page === "perks") {  } else if (page === "perks") {
     text = "🏅 <b>ПЕРКИ</b>\n\n" +
       "🏅 Медальон — 1,5 голды\n+18% к награде за работу\n\n" +
       "🍭 Леденец — 2,5 голды\n−8 минут к перезарядке работы\n\n" +
@@ -403,13 +377,8 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
       [btn("👑 VIP (120 голды)", buyData(userId, "vip"))],
       [btn("☑️ Синяя галочка (500 голды)", buyData(userId, "blue_check"))],
       [btn("💎 Алмаз (3,5)", buyData(userId, "diamond")), btn("🎒 Рюкзак (2,0)", buyData(userId, "backpack"))],
-      [btn("🎁 Малый подарок (590🌀)", buyData(userId, "small_gift")), btn("🎁 Большой подарок (3 000🌀)", buyData(userId, "big_gift"))],
-      [btn("📦 Таинственный бокс (8 000🌀)", buyData(userId, "mystery_box"))],
-      [btn("🧱 Железный ящик (1 500🌀)", buyData(userId, "iron_box")), btn("🥤 Короб напитков (2 500🌀)", buyData(userId, "drinks_box"))],
-      [btn("🍽️ Комплект еды (3 500🌀)", buyData(userId, "dimentor_food_set"))],
       [btn("🏅 Перки", pageData(userId, "perks"))],
       [btn("🎒 Инвентарь", pageData(userId, "inventory"))],
-      [btn("📋 Наборы и ящики", pageData(userId, "archive"))],
       [btn("📋 Главное меню", "gm:" + userId + ":home")],
     ];
   }
@@ -436,59 +405,6 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
   }
 }
 
-async function buyLegacyBox(db, userId, sku) {
-  const product = BOX_PRODUCTS[sku];
-  const user = await getStoreUser(db,userId);
-  const now = Math.floor(Date.now()/1000);
-  const discounted = Number(user.shop_discount_until||0)>now && Number(user.shop_discount_pct||0)>0;
-  const price = discounted ? Math.max(1,Math.floor(product.price*(100-Number(user.shop_discount_pct))/100)) : product.price;
-  const slot = await firstFreeSlot(db, userId);
-  if (!slot) return { ok:false, message:"Инвентарь полон. Освободи слот перед покупкой.", page:"inventory" };
-  try {
-    const results = await db.batch([
-      db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE telegram_id=? AND balance>=?)")
-        .bind(userId,slot,product.itemId,userId,price),
-      db.prepare("UPDATE users SET balance = balance - ? WHERE telegram_id = ? AND balance >= ? AND changes() > 0")
-        .bind(price,userId,price),
-    ]);
-    if (!Number(results[0]?.meta?.changes||0) || !Number(results[1]?.meta?.changes||0))
-      return {ok:false,message:"Не хватает очков. Баланс не списан.",page:"shop"};
-  } catch (error) {
-    console.error("Box purchase failed:",error?.message||"Unknown error");
-    return {ok:false,message:"Покупка не прошла. Баланс не списан.",page:"shop"};
-  }
-  return {ok:true,message:"Куплено: "+product.title+" за "+formatNumber(price)+"🌀"+(discounted?" (скидка "+Number(user.shop_discount_pct)+"%)":"")+" → слот "+slot+". Открой его кнопкой «Использовать».",page:"inventory"};
-}
-
-function randomInt(min,max,random=Math.random) { return Math.floor(random()*(max-min+1))+min; }
-function pickWeighted(entries,random=Math.random) {
-  let roll=random()*entries.reduce((sum,entry)=>sum+entry[1],0);
-  for(const [value,weight] of entries){roll-=weight;if(roll<0)return value;}
-  return entries[entries.length-1][0];
-}
-export function rollLegacyBox(sku, random = Math.random) {
-  if (sku === "small_gift" || sku === "big_gift") {
-    const small = sku === "small_gift";
-    const reward = pickWeighted(
-      small
-        ? [["points",32],["bear",14],["coffee",14],["chocolate",11],["lemonade",9],["coin",6],["flashka",5],["energy",5],["clover",4]]
-        : [["points",28],["tea",12],["beer",11],["pistol",10],["lemonade",12],["coin",7],["flashka",6],["energy",8],["clover",6]],
-      random,
-    );
-    return reward === "points"
-      ? { points: randomInt(small ? 500 : 3800, small ? 900 : 5900, random), items: [] }
-      : { points: 0, items: [reward] };
-  }
-  const pool = sku === "mystery_box" ? MYSTERY_POOL
-    : sku === "iron_box" ? IRON_BOX_POOL
-      : sku === "drinks_box" ? DRINKS_POOL : null;
-  if (pool) return { points: 0, items: Array.from({ length: 3 }, () => pool[randomInt(0, pool.length - 1, random)]) };
-  if (sku === "dimentor_food_set") {
-    return { points: 0, items: Array.from({ length: 3 }, () => pickWeighted(DIMENTOR_FOOD_WEIGHTS, random)) };
-  }
-  return null;
-}
-
 async function listFreeSlots(db,userId,exceptSlot) {
   const capacity=await getCapacity(db,userId);
   const rows=await db.prepare("SELECT slot FROM inventory WHERE telegram_id = ? ORDER BY slot").bind(userId).all();
@@ -497,45 +413,6 @@ async function listFreeSlots(db,userId,exceptSlot) {
   const free=[];for(let slot=1;slot<=capacity;slot++)if(!occupied.has(slot))free.push(slot);
   return free;
 }
-async function openLegacyBox(env,userId,slot,itemId) {
-  const db=env.shop_db,sku=BOX_ITEM_TO_SKU[itemId],roll=rollLegacyBox(sku);
-  if(!roll)return {ok:false,message:"Неизвестный набор."};
-  try {
-    if (roll.points > 0) {
-      const results=await db.batch([
-        db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=? AND EXISTS (SELECT 1 FROM inventory WHERE telegram_id=? AND slot=? AND item_id=?)").bind(roll.points,userId,userId,slot,itemId),
-        db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=?").bind(userId,slot,itemId),
-      ]);
-      if(!Number(results[1]?.meta?.changes||0))return {ok:false,message:"Набор уже открыт или не найден."};
-      return {ok:true,message:"🎉 В наборе было "+formatNumber(roll.points)+"🌀. Награда зачислена."};
-    }
-    const needed=roll.items.length;
-    if (needed === 1) {
-      const rewardItem=roll.items[0],uses=rewardItem==="pills_jar"?5:null;
-      const result=await db.prepare("UPDATE inventory SET item_id=?,uses_left=?,expires_at=NULL WHERE telegram_id=? AND slot=? AND item_id=?").bind(rewardItem,uses,userId,slot,itemId).run();
-      if(!Number(result.meta?.changes||0))return {ok:false,message:"Набор уже открыт или не найден."};
-      return {ok:true,message:"🎉 Набор открыт!\\n"+itemLabel(rewardItem)};
-    }
-    const free=await listFreeSlots(db,userId,0);
-    if(free.length<needed)return {ok:false,message:"Для открытия нужно "+needed+" свободных слота. Освободи место и попробуй снова."};
-    const statements=[];
-    for(let i=0;i<roll.items.length;i++){
-      const rewardItem=roll.items[i],uses=rewardItem==="pills_jar"?5:null;
-      statements.push(db.prepare(
-        "INSERT INTO inventory (telegram_id,slot,item_id,uses_left) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM inventory WHERE telegram_id=? AND slot=? AND item_id=?)",
-      ).bind(userId,free[i],rewardItem,uses,userId,slot,itemId));
-    }
-    statements.push(db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=?").bind(userId,slot,itemId));
-    const results=await db.batch(statements);
-    if(!Number(results[results.length-1]?.meta?.changes||0))return {ok:false,message:"Набор уже открыт или не найден."};
-    if(results.slice(0,-1).some(result=>!Number(result?.meta?.changes||0)))return {ok:false,message:"Не удалось разместить все предметы. Набор сохранён."};
-  } catch(error) {
-    console.error("Legacy box opening failed:",error?.message||"Unknown error");
-    return {ok:false,message:"Не удалось открыть набор. Он сохранён, очки не списаны."};
-  }
-  return {ok:true,message:"🎉 Набор открыт!\n"+roll.items.map((id,i)=>(i+1)+". "+itemLabel(id)).join("\n")};
-}
-
 async function sendUseResult(env,chatId,fromButton,message) {
   if(!fromButton)await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:chatId,text:message});
   return message;
@@ -610,7 +487,6 @@ async function buyProduct(db, userId, sku) {
     return { ok: true, message: "Куплено: +" + pointProduct.bits / 10 + " голды.", page: "shop" };
   }
 
-  if (BOX_PRODUCTS[sku]) return await buyLegacyBox(db,userId,sku);
   const product = GOLD_PRODUCTS[sku];
   if (!product) return { ok: false, message: "Товар не найден.", page: "shop" };
   if (product.available === false) return { ok: false, message: "Этот предмет временно отключён.", page: "shop" };
@@ -686,18 +562,8 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   const user = await getStoreUser(db, userId);
   const now = Math.floor(Date.now() / 1000);
 
-  if (BOX_ITEM_TO_SKU[item]) {
-    const result = await openLegacyBox(env,userId,slot,item);
-    if (!result.ok) return await replyUseError(env,chatId,fromButton,result.message);
-    if (!fromButton) await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:chatId,text:result.message});
-    return result.message;
-  }
-  if (item === "pills_jar") {
-    const changed = await db.prepare("UPDATE inventory SET uses_left = COALESCE(uses_left,5)-1 WHERE telegram_id = ? AND slot = ? AND item_id = ? AND COALESCE(uses_left,5)>0").bind(userId,slot,item).run();
-    if (!Number(changed.meta?.changes||0)) return await replyUseError(env,chatId,fromButton,"Банка таблеток пуста.");
-    await db.prepare("DELETE FROM inventory WHERE telegram_id = ? AND slot = ? AND item_id = ? AND uses_left <= 0").bind(userId,slot,item).run();
-    const reduced = await reduceWorkCooldown(db,userId,10*60);
-    return await sendUseResult(env,chatId,fromButton,(reduced?"💊 Таймер работы сокращён на 10 минут.":"💊 Активного таймера работы не было.")+" Осталось использований: "+Math.max(0,Number(row.uses_left ?? 5)-1)+"/5.");
+  if (["beer","pistol","pills_jar","dice_of_fate","crystal_ball","chaos_potion","small_gift_box","big_gift_box","mystery_box","iron_box","drinks_box","dimentor_food_set"].includes(item)) {
+    return await replyUseError(env,chatId,fromButton,"Этот старый предмет больше не поддерживается и не будет израсходован.");
   }
   if (item === "suspicious_eye") {
     const changed = await db.prepare("UPDATE inventory SET item_id = 'glasses', uses_left = NULL WHERE telegram_id = ? AND slot = ? AND item_id = ?").bind(userId,slot,item).run();
@@ -709,43 +575,21 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     await setFlatWorkBonus(db,userId,200,20*60);
     return await sendUseResult(env,chatId,fromButton,"👓 +200🌀 к каждой работе на 20 минут.");
   }
-  if (item === "dice_of_fate") {
-    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    const roll = randomInt(1,6), delta = roll >= 4 ? 1500 : -300;
-    await db.prepare("UPDATE users SET balance = MAX(0,balance+?) WHERE telegram_id = ?").bind(delta,userId).run();
-    return await sendUseResult(env,chatId,fromButton,roll>=4 ? "🎲 Выпало "+roll+"! +1 500🌀." : "🎲 Выпало "+roll+". −300🌀 (баланс не уходит ниже нуля).");
-  }
-  if (item === "crystal_ball") {
-    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    const predictions=["Ты найдёшь что-то потерянное...","Впереди неожиданная встреча.","Скоро придёт удача, но не туда, где ждёшь.","Кто-то наблюдает за тобой.","Завтра будет лучше, чем вчера.","Не доверяй первому улову."];
-    const win=Math.random()<0.20;
-    if(win)await db.prepare("UPDATE users SET balance = balance + 500 WHERE telegram_id = ?").bind(userId).run();
-    return await sendUseResult(env,chatId,fromButton,"🔮 "+predictions[randomInt(0,predictions.length-1)]+(win?"\n\n✨ +500🌀":"\n\n💨 Шар помутнел."));
-  }
-  if (item === "chaos_potion") {
-    const outcomes=["luck","bad_luck","promo","work","nothing"], outcome=outcomes[randomInt(0,outcomes.length-1)];
-    if(["luck","bad_luck","promo"].includes(outcome))
-      return await replyUseError(env,chatId,fromButton,"Этот результат зелья связан с удалёнными режимами старого бота. Зелье сохранено.");
-    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    if(outcome==="work"){await reduceWorkCooldown(db,userId,15*60);return await sendUseResult(env,chatId,fromButton,"🧪 Хаос приблизил работу: −15 минут к таймеру.");}
-    return await sendUseResult(env,chatId,fromButton,"🧪 Зелье оказалось водой.");
-  }
   if (item === "coffee") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     await reduceWorkCooldown(db,userId,5*60);
     return await sendUseResult(env,chatId,fromButton,"☕ Таймер работы сокращён на 5 минут.");
   }
-  if (item === "beer" || item === "milkshake" || item === "chocolate" || item === "lemonade") {
-    if (item === "beer") {
-      const cooldown = await effectiveWorkCooldown(db,userId);
-      const last = await db.prepare("SELECT last_work_at FROM users WHERE telegram_id=?").bind(userId).first();
-      if (Number(last?.last_work_at||0)+cooldown>Date.now()) return await replyUseError(env,chatId,fromButton,"🍺 Сначала дождись, пока работа станет доступна. Пиво сохранено.");
-    }
+  if (item === "milkshake" || item === "chocolate" || item === "lemonade") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    const config = item==="beer" ? [150,15*60,0] : item==="milkshake" ? [70,15*60,8*60] : item==="chocolate" ? [25,5*60,0] : [15,10*60,6*60];
-    if(config[2])await reduceWorkCooldown(db,userId,config[2]);
+    const config = item === "milkshake" ? [70,15*60,8*60] : item === "chocolate" ? [25,5*60,0] : [15,10*60,6*60];
+    if (config[2]) await reduceWorkCooldown(db,userId,config[2]);
     await setFlatWorkBonus(db,userId,config[0],config[1]);
-    const labels={beer:"🍺 +150🌀 к работе на 15 минут.",milkshake:"🥛 −8 минут к работе и +70🌀 к работе на 15 минут.",chocolate:"🍫 +25🌀 к работе на 5 минут.",lemonade:"🥤 −6 минут к работе и +15🌀 к работе на 10 минут."};
+    const labels = {
+      milkshake: "🥛 −8 минут к работе и +70🌀 к работе на 15 минут.",
+      chocolate: "🍫 +25🌀 к работе на 5 минут.",
+      lemonade: "🥤 −6 минут к работе и +15🌀 к работе на 10 минут.",
+    };
     return await sendUseResult(env,chatId,fromButton,labels[item]);
   }
   if (item === "dimentor_burger" || item === "dimentor_sandwich" || item === "dimentor_lunch" || item === "dimentor_coffee" || item === "dimentor_chocolate" || item === "dimentor_tea") {
@@ -765,18 +609,12 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   if (item === "spaghetti") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     await db.prepare("UPDATE users SET shop_discount_until = MAX(shop_discount_until, ?) + 86400, shop_discount_pct = 15 WHERE telegram_id = ?").bind(now,userId).run();
-    return await sendUseResult(env,chatId,fromButton,"🍝 Скидка 15% на покупки наборов и ящиков в магазине на 24 часа.");
+    return await sendUseResult(env,chatId,fromButton,"🍝 Скидка 15% на покупки в магазине на 24 часа.");
   }
   if (item === "laptop") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     await db.prepare("UPDATE users SET balance=balance+500 WHERE telegram_id=?").bind(userId).run();
     return await sendUseResult(env,chatId,fromButton,"🖥️ +500🌀. Эффект удачи старых режимов не используется.");
-  }
-  if (item === "pistol") {
-    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    if(Math.random()<0.5){await db.prepare("UPDATE users SET balance=balance+1000 WHERE telegram_id=?").bind(userId).run();return await sendUseResult(env,chatId,fromButton,"🔫 Удача! +1 000🌀.");}
-    await increaseWorkCooldown(db,userId,5*60);
-    return await sendUseResult(env,chatId,fromButton,"🔫 Не повезло. Таймер работы увеличен на 5 минут.");
   }
   if (item === "energy") {
     const reduced=await halveWorkCooldown(db,userId);
@@ -785,24 +623,16 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,"⚡ Оставшееся время до работы уменьшено вдвое.");
   }
   if (item === "flashka") {
-    const other=await db.prepare("SELECT item_id FROM inventory WHERE telegram_id=? AND slot<>? AND item_id NOT IN ('medallion','lollipop','soda_hat','chef_hat','diamond','backpack','rubber_band','bear','heart','tea','coin','clover','mirror','package_items','t_488','glitch') ORDER BY RANDOM() LIMIT 1").bind(userId,slot).first();
+    const other=await db.prepare("SELECT item_id FROM inventory WHERE telegram_id=? AND slot<>? AND item_id NOT IN ('medallion','lollipop','soda_hat','chef_hat','diamond','backpack','rubber_band','bear','heart','tea','coin','clover','mirror','package_items','t_488','glitch','beer','pistol','pills_jar','dice_of_fate','crystal_ball','chaos_potion','small_gift_box','big_gift_box','mystery_box','iron_box','drinks_box','dimentor_food_set') ORDER BY slot ASC LIMIT 1").bind(userId,slot).first();
     if(!other)return await replyUseError(env,chatId,fromButton,"💾 Нет подходящего предмета для копирования. Флешка сохранена.");
     const changed=await db.prepare("UPDATE inventory SET item_id=?,uses_left=NULL,expires_at=NULL WHERE telegram_id=? AND slot=? AND item_id='flashka'").bind(other.item_id,userId,slot).run();
     if(!Number(changed.meta?.changes||0))return await replyUseError(env,chatId,fromButton,"Флешка уже использована.");
     return await sendUseResult(env,chatId,fromButton,"💾 Скопирован предмет: "+itemLabel(other.item_id)+".");
   }
   if (item === "wand") {
-    const free=await listFreeSlots(db,userId,0);
-    if(free.length<1)return await replyUseError(env,chatId,fromButton,"🪄 Для волшебной палочки нужно освободить ещё один слот.");
-    const pool=Object.keys(CATALOG).filter(id=>!["wand","medallion","lollipop","soda_hat","chef_hat","diamond","backpack","rubber_band","small_gift_box","big_gift_box","mystery_box","iron_box","drinks_box","dimentor_food_set","package_items","t_488","glitch","bear","heart","tea","coin","clover","mirror"].includes(id));
-    const rewards=[pool[randomInt(0,pool.length-1)],pool[randomInt(0,pool.length-1)]];
-    const results=await db.batch([
-      db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id='wand'").bind(userId,slot),
-      db.prepare("INSERT INTO inventory (telegram_id,slot,item_id,uses_left) SELECT ?,?,?,? WHERE changes()>0").bind(userId,slot,rewards[0],rewards[0]==="pills_jar"?5:null),
-      db.prepare("INSERT INTO inventory (telegram_id,slot,item_id,uses_left) SELECT ?,?,?,? WHERE changes()>0").bind(userId,free[0],rewards[1],rewards[1]==="pills_jar"?5:null),
-    ]);
-    if(!Number(results[0]?.meta?.changes||0))return await replyUseError(env,chatId,fromButton,"Палочка уже использована.");
-    return await sendUseResult(env,chatId,fromButton,"🪄 Волшебная палочка сработала:\n• "+itemLabel(rewards[0])+"\n• "+itemLabel(rewards[1]));
+    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
+    await db.prepare("UPDATE users SET balance=balance+300 WHERE telegram_id=?").bind(userId).run();
+    return await sendUseResult(env,chatId,fromButton,"🪄 Волшебная палочка дала фиксированный бонус +300🌀.");
   }
   if (item === "mirror") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Зеркало уже использовано.");
