@@ -1,5 +1,6 @@
-const POINT_PRODUCTS = {
 import { useFishingInventoryItem } from "./fishing.js";
+
+const POINT_PRODUCTS = {
   gold_bit: { title: "0.1 голды", price: 1000, bits: 1 },
   gold: { title: "1.0 голды", price: 10000, bits: 10 },
   gold10: { title: "10.0 голды", price: 100000, bits: 100 },
