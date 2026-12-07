@@ -1346,14 +1346,15 @@ async function handleChatAICallback(query, env) {
     return true;
   }
 
-  // Acknowledge only after verifying that the clicker owns this settings menu.
-  query._gamebroCallbackAnswered = true;
-  await answerMenuCallback(env.BOT_TOKEN, query.id, "Проверяю доступ…");
   if (!await isChatAdministrator(env.BOT_TOKEN, chat.id, query.from?.id)) {
+    query._gamebroCallbackAnswered = true;
     await answerMenuCallback(env.BOT_TOKEN, query.id, "Настраивать ИИ могут только администраторы этого чата.", true);
     return true;
   }
 
+  // Verify ownership and admin rights before acknowledging and processing the action.
+  query._gamebroCallbackAnswered = true;
+  await answerMenuCallback(env.BOT_TOKEN, query.id, "Открываю…");
   await ensureSchema(env.shop_db);
   const settings = await getChatAISettings(env.shop_db, chat.id);
   const action = ownedAction.action;
