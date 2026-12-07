@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MAIN_MENU_ACTIONS, mainMenuKeyboard, normalizeLegacyCallbackData } from "../src/ui.js";
+import { MAIN_MENU_ACTIONS, mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "../src/ui.js";
 
 test("main menu contains navigation, promo entry and daily promo sections", () => {
   const labels = MAIN_MENU_ACTIONS.map(([label]) => label);
@@ -59,4 +59,21 @@ test("legacy purchase buttons are mapped without changing their owner", () => {
   assert.equal(normalizeLegacyCallbackData("buy_drinkbox_123"), "gb:buy:123:drinks_box");
   assert.equal(normalizeLegacyCallbackData("buy_mystery_123"), "gb:buy:123:mystery_box");
   assert.equal(normalizeLegacyCallbackData("unknown:callback"), "unknown:callback");
+});
+
+test("AI settings callbacks are bound to the user who opened the menu", () => {
+  const toggle = chatAICallbackData(123456789, "toggle_on");
+  assert.equal(toggle, "gai:123456789:toggle_on");
+  assert.deepEqual(parseChatAICallback(toggle), {
+    ownerId: "123456789",
+    action: "toggle_on",
+  });
+  assert.deepEqual(parseChatAICallback(chatAICallbackData("987654321", "model:5")), {
+    ownerId: "987654321",
+    action: "model:5",
+  });
+  assert.equal(parseChatAICallback("gai:toggle_on"), null);
+  assert.equal(parseChatAICallback("gai:123456789:unknown"), null);
+  assert.throws(() => chatAICallbackData("bad-id", "mode"), TypeError);
+  assert.throws(() => chatAICallbackData(123, "delete_all"), TypeError);
 });
