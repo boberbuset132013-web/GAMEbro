@@ -52,12 +52,12 @@ test("legacy purchase buttons are mapped without changing their owner", () => {
   assert.equal(normalizeLegacyCallbackData("buy_limit_backpack_123"), "gb:buy:123:backpack");
   assert.equal(normalizeLegacyCallbackData("buy_perk_soda_hat_123"), "gb:buy:123:soda_hat");
   assert.equal(normalizeLegacyCallbackData("shop_next_123"), "gb:page:123:shop");
-  assert.equal(normalizeLegacyCallbackData("buy_iron_123"), "gb:page:iron:shop");
-  assert.equal(normalizeLegacyCallbackData("buy_small_gift_123"), "gb:page:small_gift:shop");
-  assert.equal(normalizeLegacyCallbackData("buy_big_gift_123"), "gb:page:big_gift:shop");
-  assert.equal(normalizeLegacyCallbackData("buy_foodset_123"), "gb:page:foodset:shop");
-  assert.equal(normalizeLegacyCallbackData("buy_drinkbox_123"), "gb:page:drinkbox:shop");
-  assert.equal(normalizeLegacyCallbackData("buy_mystery_123"), "gb:page:mystery:shop");
+  assert.equal(normalizeLegacyCallbackData("buy_iron_123"), "gb:page:123:shop");
+  assert.equal(normalizeLegacyCallbackData("buy_small_gift_123"), "gb:page:123:shop");
+  assert.equal(normalizeLegacyCallbackData("buy_big_gift_123"), "gb:page:123:shop");
+  assert.equal(normalizeLegacyCallbackData("buy_foodset_123"), "gb:page:123:shop");
+  assert.equal(normalizeLegacyCallbackData("buy_drinkbox_123"), "gb:page:123:shop");
+  assert.equal(normalizeLegacyCallbackData("buy_mystery_123"), "gb:page:123:shop");
   assert.equal(normalizeLegacyCallbackData("unknown:callback"), "unknown:callback");
 });
 
