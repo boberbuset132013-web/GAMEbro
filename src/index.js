@@ -906,7 +906,7 @@ async function maybeGenerateDailyPromos(env) {
 async function handleDailyPromoList(message, env) {
   const now = Math.floor(Date.now() / 1000);
   const result = await env.shop_db.prepare(
-    "SELECT code, reward_item FROM promo_codes WHERE expires_at > ? ORDER BY position ASC",
+    "SELECT UPPER(code) AS code, reward_item FROM promo_codes WHERE expires_at > ? ORDER BY position ASC",
   ).bind(now).all();
   const rows = result.results || [];
   if (!rows.length) {
@@ -1865,7 +1865,7 @@ async function sendMessage(token, chatId, text, extra = {}) {
 }
 
 function randomPromoCode(length = 12) {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
   const limit = 256 - (256 % alphabet.length);
   let code = "";
   const bytes = new Uint8Array(Math.max(32, length * 2));
