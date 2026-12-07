@@ -3,8 +3,10 @@ export const MAIN_MENU_ACTIONS = Object.freeze([
   Object.freeze(["🛒 Магазин", "shop"]),
   Object.freeze(["🎒 Инвентарь", "inventory"]),
   Object.freeze(["🏆 Достижения", "achievements"]),
+  Object.freeze(["🎮 Игры", "games"]),
+  Object.freeze(["⚔️ Дуэли", "duels"]),
   Object.freeze(["📊 Топ игроков", "top"]),
-  Object.freeze(["❔ Помощь", "help"]),
+  Object.freeze(["❔ Команды", "help"]),
 ]);
 
 export function chatAICallbackData(userId, action) {
