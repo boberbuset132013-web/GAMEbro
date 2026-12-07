@@ -423,7 +423,19 @@ async function fishingMenu(env,chatId,userId,messageId=null) {
   return await sendText(env,chatId,text,menuKeyboard(userId,state),messageId);
 }
 function findFishByName(name) {
-  for(const list of Object.values(FISH_DB)) for(const fish of list) if(fish[1]===name) return fish;
+  const key=String(name);
+  const match=key.match(/^(\d+)::(.+)$/);
+  if(match) {
+    const location=FISH_DB[Number(match[1])];
+    return location?.find((fish)=>fish[1]===match[2])||null;
+  }
+  for(const list of Object.values(FISH_DB)) for(const fish of list) if(fish[1]===key) return fish;
+  return null;
+}
+export function fishingItemLabel(itemId) {
+  const key=String(itemId||"");
+  if(BOXES[key]) return BOXES[key].emoji+" "+BOXES[key].name;
+  if(BOX_ITEMS[key]) return BOX_ITEMS[key][0]+" "+BOX_ITEMS[key][1];
   return null;
 }
 async function showPond(env,chatId,userId,messageId=null) {
@@ -439,7 +451,7 @@ async function showPond(env,chatId,userId,messageId=null) {
     if(!fish) continue;
     const value=fish[2]*Number(count);
     total+=value;
-    lines.push(RARITY_EMOJI[fish[3]]+" "+fish[0]+" "+escapeHtml(name)+" × "+count+" = "+formatNumber(value)+"🌀");
+    lines.push(RARITY_EMOJI[fish[3]]+" "+fish[0]+" "+escapeHtml(fish[1])+" × "+count+" = "+formatNumber(value)+"🌀");
   }
   lines.push("\n🎒 Слотов занято: <b>"+entries.length+"/"+player.state.slots+"</b>");
   lines.push("💰 Стоимость всего улова: <b>"+formatNumber(total)+"🌀</b>");
@@ -462,7 +474,7 @@ async function sellPond(env,chatId,userId,messageId=null) {
     if(!fish) continue;
     const value=fish[2]*Number(count);
     total+=value;
-    lines.push(fish[0]+" "+escapeHtml(name)+" × "+count+" = +"+formatNumber(value)+"🌀");
+    lines.push(fish[0]+" "+escapeHtml(fish[1])+" × "+count+" = +"+formatNumber(value)+"🌀");
   }
   const next={...player,pond:{}};
   const now=Math.floor(Date.now()/1000);
@@ -704,7 +716,7 @@ function buildPull(state,kind,details,now) {
     id:randomId(),kind,force:0,target,power,
     drain:kind==="box"?BOXES[details.boxKey].drain:PULL_DRAIN_BY_RARITY[details.rarity],
     correctPos:randomInt(0,2),startedAt:now,drainedTicks:0,
-    boxKey:details.boxKey||null,fish:details.fish||null,
+    boxKey:details.boxKey||null,fish:details.fish||null,fishLoc:details.loc||state.loc,
   };
 }
 async function hookFish(env,query,userId,castId,awardAchievement) {
@@ -740,7 +752,7 @@ async function hookFish(env,query,userId,castId,awardAchievement) {
     await answerCallback(env,query,"В этот раз без улова.");
     return await sendText(env,chatId,"В этом месте ничего не клюнуло. Кулдаун — 15 секунд.",null,messageId);
   }
-  state.pull=buildPull(state,"fish",{rarity,fish},now);
+  state.pull=buildPull(state,"fish",{rarity,fish,loc:cast.loc},now);
   if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Заброс обновился. Повтори.",true);
   await answerCallback(env,query,"Рыба на крючке!");
   return await showPull(env,chatId,userId,state.pull,messageId,"🐟 Что-то клюнуло!");
@@ -772,7 +784,8 @@ async function pullClick(env,query,userId,pullId,position,awardAchievement) {
     await answerCallback(env,query,"Сила тяги закончилась.",true);
     return await sendText(env,chatId,"💨 <b>Уплыло!</b>\n\nСила тяги иссякла. Кулдаун — 15 секунд.",null,messageId);
   }
-  if(position===pull.correctPos) {
+  const hitTarget=position===pull.correctPos;
+  if(hitTarget) {
     pull.force+=pull.power;
     const choices=[0,1,2].filter((item)=>item!==pull.correctPos);
     pull.correctPos=choices[randomInt(0,1)];
@@ -803,9 +816,10 @@ async function pullClick(env,query,userId,pullId,position,awardAchievement) {
     } else {
       const fish=pull.fish;
       const fishName=fish[1],fishPrice=fish[2],rarity=fish[3];
+      const fishKey=String(pull.fishLoc||state.loc)+"::"+fishName;
       const currentCount=Object.keys(player.pond).filter((name)=>Number(player.pond[name])>0).length;
-      const canStore=Object.prototype.hasOwnProperty.call(player.pond,fishName)||currentCount<state.slots;
-      if(canStore) player.pond[fishName]=(Number(player.pond[fishName])||0)+1;
+      const canStore=Object.prototype.hasOwnProperty.call(player.pond,fishKey)||currentCount<state.slots;
+      if(canStore) player.pond[fishKey]=(Number(player.pond[fishKey])||0)+1;
       state.fishCaught+=1;
       state.rarityCounts[rarity]=(Number(state.rarityCounts[rarity])||0)+1;
       if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Улов обновился. Открой его заново.",true);
@@ -823,7 +837,7 @@ async function pullClick(env,query,userId,pullId,position,awardAchievement) {
     return await sendText(env,chatId,resultText,[[fishButton("🎣 Продолжить",userId,"menu")]],messageId);
   }
   if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Игра обновилась. Нажми ещё раз.",true);
-  await answerCallback(env,query,position===pull.correctPos?"+"+pull.power:"Мимо");
+  await answerCallback(env,query,hitTarget?"+"+pull.power:"Мимо");
   return await showPull(env,chatId,userId,pull,messageId);
 }
 async function claimPending(env,chatId,userId,messageId=null) {
