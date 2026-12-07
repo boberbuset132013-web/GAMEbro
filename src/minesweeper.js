@@ -94,8 +94,14 @@ async function ensureMinesweeperSchema(db) {
     "CREATE TABLE IF NOT EXISTS minesweeper_games (" +
     "telegram_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, message_id INTEGER, " +
     "board_txt TEXT NOT NULL, opened_json TEXT NOT NULL DEFAULT '[]', " +
-    "revision INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)"
+    "revision INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, last_activity_at INTEGER NOT NULL DEFAULT 0)"
   ).run();
+  const info = await db.prepare("PRAGMA table_info(minesweeper_games)").all();
+  const columns = new Set((info.results || []).map((column) => column.name));
+  if (!columns.has("last_activity_at")) {
+    await db.prepare("ALTER TABLE minesweeper_games ADD COLUMN last_activity_at INTEGER NOT NULL DEFAULT 0").run();
+    await db.prepare("UPDATE minesweeper_games SET last_activity_at=created_at WHERE last_activity_at=0").run();
+  }
 }
 
 function parseOpened(value) {
@@ -207,7 +213,7 @@ export async function handleMinesweeperMessage(message, env) {
   const now = Math.floor(Date.now() / 1000);
   let existing = await db.prepare("SELECT * FROM minesweeper_games WHERE telegram_id=?").bind(userId).first();
 
-  if (existing && now - Number(existing.created_at || 0) >= GAME_TTL_SECONDS) {
+  if (existing && now - Number(existing.last_activity_at || existing.created_at || 0) >= GAME_TTL_SECONDS) {
     await db.prepare("DELETE FROM minesweeper_games WHERE telegram_id=? AND revision=?")
       .bind(userId, Number(existing.revision || 0)).run();
     if (existing.message_id) {
@@ -227,8 +233,8 @@ export async function handleMinesweeperMessage(message, env) {
   const board = createMinesweeperBoard(secureRandom, MINE_COUNT);
   const boardTxt = serializeMinesweeperBoard(board);
   const inserted = await db.prepare(
-    "INSERT OR IGNORE INTO minesweeper_games (telegram_id,chat_id,board_txt,opened_json,revision,created_at) VALUES (?,?,?,'[]',0,?)"
-  ).bind(userId, chatId, boardTxt, now).run();
+    "INSERT OR IGNORE INTO minesweeper_games (telegram_id,chat_id,board_txt,opened_json,revision,created_at,last_activity_at) VALUES (?,?,?,'[]',0,?,?)"
+  ).bind(userId, chatId, boardTxt, now, now).run();
   if (Number(inserted.meta?.changes || 0) !== 1) {
     await telegram(env.BOT_TOKEN, "sendMessage", {
       chat_id: chatId,
@@ -284,7 +290,7 @@ export async function handleMinesweeperCallback(query, env) {
   }
 
   const now = Math.floor(Date.now() / 1000);
-  if (now - Number(game.created_at || 0) >= GAME_TTL_SECONDS) {
+  if (now - Number(game.last_activity_at || game.created_at || 0) >= GAME_TTL_SECONDS) {
     const removed = await env.shop_db.prepare("DELETE FROM minesweeper_games WHERE telegram_id=? AND revision=?")
       .bind(userId, Number(game.revision || 0)).run();
     if (Number(removed.meta?.changes || 0) === 1) {
@@ -355,8 +361,8 @@ export async function handleMinesweeperCallback(query, env) {
   }
 
   const updated = await env.shop_db.prepare(
-    "UPDATE minesweeper_games SET opened_json=?,revision=revision+1 WHERE telegram_id=? AND revision=?"
-  ).bind(JSON.stringify(revealed.opened), userId, Number(game.revision || 0)).run();
+    "UPDATE minesweeper_games SET opened_json=?,revision=revision+1,last_activity_at=? WHERE telegram_id=? AND revision=?"
+  ).bind(JSON.stringify(revealed.opened), now, userId, Number(game.revision || 0)).run();
   if (Number(updated.meta?.changes || 0) !== 1) {
     await answer(query, env, "Поле уже обновилось. Нажми ещё раз.", true);
     return true;
@@ -371,11 +377,11 @@ export async function expireMinesweeperGames(env) {
   if (!env?.shop_db || !env?.BOT_TOKEN) return 0;
   await ensureMinesweeperSchema(env.shop_db);
   const now = Math.floor(Date.now() / 1000);
-  const expired = await env.shop_db.prepare("SELECT * FROM minesweeper_games WHERE created_at<=?")
+  const expired = await env.shop_db.prepare("SELECT * FROM minesweeper_games WHERE last_activity_at<=?")
     .bind(now - GAME_TTL_SECONDS).all();
   let count = 0;
   for (const game of expired.results || []) {
-    const deleted = await env.shop_db.prepare("DELETE FROM minesweeper_games WHERE telegram_id=? AND revision=? AND created_at<=?")
+    const deleted = await env.shop_db.prepare("DELETE FROM minesweeper_games WHERE telegram_id=? AND revision=? AND last_activity_at<=?")
       .bind(String(game.telegram_id), Number(game.revision || 0), now - GAME_TTL_SECONDS).run();
     if (Number(deleted.meta?.changes || 0) !== 1) continue;
     await editGame(env, game, "⌛ <b>Игра завершена.</b> Пять минут бездействия истекли. Очки не начислены.");
