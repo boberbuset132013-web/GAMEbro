@@ -305,7 +305,7 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
   let text = "";
   let keyboard = [];
 
-  if (page === "perks") {  } else if (page === "perks") {
+  if (page === "perks") {
     text = "🏅 <b>ПЕРКИ</b>\n\n" +
       "🏅 Медальон — 1,5 голды\n+18% к награде за работу\n\n" +
       "🍭 Леденец — 2,5 голды\n−8 минут к перезарядке работы\n\n" +
