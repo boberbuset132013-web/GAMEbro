@@ -5,8 +5,8 @@ const BITE_MIN_SECONDS = 10;
 const BITE_MAX_SECONDS = 40;
 const BITE_WINDOW_SECONDS = 3;
 const CAST_COOLDOWN_SECONDS = 15;
-const PULL_FIRST_DELAY_SECONDS = 3;
-const PULL_TICK_SECONDS = 1.5;
+const PULL_FIRST_DELAY_MS = 1500;
+const PULL_TICK_MS = 1500;
 const BASE_SLOTS = 20;
 const VIP_EXTRA_SLOTS = 10;
 const BACKPACK_EXTRA_SLOTS = 7;
@@ -215,10 +215,11 @@ export function calculateBiteWait({baitLevel,baitCount,biteSpeed=0,random=Math.r
   wait *= Math.max(0.1,1-Number(biteSpeed)/100);
   return Math.max(1,Math.round(wait*10)/10);
 }
-export function getPullDrain(pull, now) {
-  const firstTickAt = Number(pull.startedAt || now) + PULL_FIRST_DELAY_SECONDS;
-  if (now < firstTickAt) return { force:Number(pull.force)||0, drainedTicks:Number(pull.drainedTicks)||0 };
-  const elapsedTicks = Math.floor((now-firstTickAt)/PULL_TICK_SECONDS)+1;
+export function getPullDrain(pull, nowMs = Date.now()) {
+  const startedAtMs = Number(pull.startedAtMs || (Number(pull.startedAt || 0) * 1000));
+  const firstTickAt = startedAtMs + PULL_FIRST_DELAY_MS;
+  if (nowMs < firstTickAt) return { force:Number(pull.force)||0, drainedTicks:Number(pull.drainedTicks)||0 };
+  const elapsedTicks = Math.floor((nowMs-firstTickAt)/PULL_TICK_MS)+1;
   const previousTicks = Number(pull.drainedTicks)||0;
   const extra = Math.max(0,elapsedTicks-previousTicks);
   return {
@@ -378,7 +379,6 @@ function menuKeyboard(owner,state) {
     [fishButton("🎣 Забросить удочку",owner,"cast")],
     [fishButton("📦 Улов",owner,"pond"),fishButton("⬆️ Улучшения",owner,"upgrades")],
     [fishButton("🗺️ Локации",owner,"locations"),fishButton("🪱 Приманка",owner,"bait")],
-    [fishButton("🎁 Ящики",owner,"boxes")],
   ];
   if(state.pendingItems.length) rows.push([fishButton("📥 Забрать предметы ("+state.pendingItems.length+")",owner,"claim")]);
   rows.push([fishButton("⬅️ Главное меню",owner,"games")]);
@@ -444,19 +444,6 @@ export function fishingItemLabel(itemId) {
   return null;
 }
 
-async function showBoxes(env,chatId,userId,messageId=null) {
-  const found=await env.shop_db.prepare("SELECT slot,item_id FROM inventory WHERE telegram_id=? AND item_id IN ('box_wooden','box_iron','box_golden','box_titan') ORDER BY slot").bind(String(userId)).all();
-  const boxes=found.results||[];
-  if(!boxes.length) return await sendText(env,chatId,"🎁 <b>ЯЩИКИ</b>\n\nПока нет ящиков. Получай их за достижения в рыбалке.",[[backButton(userId)]],messageId);
-  const rows=[],lines=["🎁 <b>ТВОИ ЯЩИКИ</b>\n"];
-  for(const row of boxes) {
-    const box=BOXES[row.item_id]; if(!box) continue;
-    lines.push(box.emoji+" <b>"+escapeHtml(box.name)+"</b> · слот "+row.slot);
-    rows.push([fishButton("Открыть "+box.name+" · слот "+row.slot,userId,"openbox",row.slot)]);
-  }
-  rows.push([backButton(userId)]);
-  return await sendText(env,chatId,lines.join("\n"),rows,messageId);
-}
 async function showPond(env,chatId,userId,messageId=null) {
   const player=await ensurePlayer(env.shop_db,userId);
   const entries=Object.entries(player.pond).filter(([,count])=>Number(count)>0);
@@ -658,7 +645,7 @@ async function selectLocation(env,chatId,userId,locationId,messageId) {
 async function startCast(env,chatId,userId,messageId) {
   const player=await ensurePlayer(env.shop_db,userId),state=player.state,now=Math.floor(Date.now()/1000);
   if(state.pull) {
-    const drained=getPullDrain(state.pull,now);
+    const drained=getPullDrain(state.pull,Date.now());
     state.pull.force=drained.force;
     state.pull.drainedTicks=drained.drainedTicks;
     if(now>=Number(state.pull.startedAt||now)+PULL_FIRST_DELAY_SECONDS&&state.pull.force<=0) {
@@ -681,7 +668,7 @@ async function startCast(env,chatId,userId,messageId) {
       return await sendText(env,chatId,"💨 <b>Заброс завершён.</b>\n\nОкно подсечки или время выбора направления истекло. Кулдаун — 15 секунд.",[[backButton(userId)]],messageId);
     }
     const action=cast.phase==="choose_spot"?"Выбери место заброса.":"Нажми «Проверить поклёвку» после указанного времени.";
-    return await sendText(env,chatId,"У тебя уже есть активная удочка. "+action,cast.phase==="choose_spot"?spotKeyboard(userId,cast.id):[[fishButton("❗ Проверить поклёвку",userId,"hook",cast.id)],[backButton(userId)]],messageId);
+    return await sendText(env,chatId,"У тебя уже есть активная удочка. "+action,cast.phase==="choose_spot"?spotKeyboard(userId,cast.id):[[fishButton("❗ Подсечь",userId,"hook",cast.id)],[backButton(userId)]],messageId);
   }
   if(now<state.cooldownUntil) return await sendText(env,chatId,"⏳ Подожди "+formatWait(state.cooldownUntil-now)+".",null,messageId);
   applyBaitAutorefill(state,now);
@@ -744,8 +731,8 @@ async function chooseSpot(env,query,userId,castId,spot) {
   if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Заброс обновился. Попробуй ещё раз.",true);
   await answerCallback(env,query,"Заброс отправлен!");
   return await sendText(env,chatId,
-    "🎣 Удочка заброшена "+(spot==="left"?"влево ⬅️":spot==="right"?"вправо ➡️":"по центру 🎯")+"!\n📏 Дистанция: <b>"+distance+"</b>\n\n⏳ Ожидаемая поклёвка через <b>"+wait.toFixed(1)+" сек.</b>\nПосле этого у тебя будет <b>3 секунды</b> на подсечку.\n\nНажми кнопку проверки в нужный момент.",
-    [[fishButton("❗ Проверить поклёвку",userId,"hook",cast.id)],[backButton(userId)]],messageId);
+    "🎣 Удочка заброшена "+(spot==="left"?"влево ⬅️":spot==="right"?"вправо ➡️":"по центру 🎯")+"!\n📏 Дистанция: <b>"+distance+"</b>\n\nКогда клюнет, нажми <b>«Подсечь»</b>. На подсечку даётся <b>3 секунды</b>.\n\nПосле успешной подсечки начнётся мини-игра на тягу.",
+    [[fishButton("❗ Подсечь",userId,"hook",cast.id)],[backButton(userId)]],messageId);
 }
 function buildPull(state,kind,details,now) {
   const range=kind==="box"?BOXES[details.boxKey].target:TARGET_FORCE[details.rarity];
@@ -754,7 +741,7 @@ function buildPull(state,kind,details,now) {
   return {
     id:randomId(),kind,force:0,target,power,
     drain:kind==="box"?BOXES[details.boxKey].drain:PULL_DRAIN_BY_RARITY[details.rarity],
-    correctPos:randomInt(0,2),startedAt:now,drainedTicks:0,
+    correctPos:randomInt(0,2),startedAt:now,startedAtMs:Date.now(),drainedTicks:0,
     boxKey:details.boxKey||null,fish:details.fish||null,fishLoc:details.loc||state.loc,
   };
 }
@@ -766,7 +753,7 @@ async function hookFish(env,query,userId,castId,awardAchievement) {
     await answerCallback(env,query,"Поклёвка не найдена или уже завершена.",true);
     return await sendText(env,chatId,"Поклёвка не найдена или уже завершена.",null,messageId);
   }
-  if(now<cast.biteAt) return await answerCallback(env,query,"Ещё рано. До поклёвки примерно "+formatWait(cast.biteAt-now)+".",true);
+  if(now<cast.biteAt) return await answerCallback(env,query,"Пока нет поклёвки. Подожди и нажми «Подсечь», когда клюнет.",true);
   if(now>cast.biteUntil) {
     state.cast=null;state.cooldownUntil=now+CAST_COOLDOWN_SECONDS;
     if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Попытка обновилась. Открой рыбалку заново.",true);
@@ -797,7 +784,7 @@ function pullText(pull,notice="") {
   const title=pull.kind==="box"?"📦 Ящик":(pull.fish?pull.fish[0]+" Что-то на крючке":"🐟 Рыба");
   return "🎣 <b>ТЯНИ!</b>\n\n"+title+"\n\n📊 ["+bar+"] "+pull.force+"/"+pull.target+
     "\n💪 +"+pull.power+" за точное нажатие · 📉 −"+pull.drain+" за тик\n\n"+
-    "Нажимай кнопку с 🎯. Сила убывает каждые 1,5 секунды после первых 3 секунд."+(notice?"\n\n"+notice:"");
+    "Нажимай кнопку с 🎯. Рыба начинает забирать силу через 1,5 секунды, затем сила убывает каждые 1,5 секунды."+(notice?"\n\n"+notice:"");
 }
 async function showPull(env,chatId,userId,pull,messageId,notice="") {
   return await sendText(env,chatId,pullText(pull,notice),pullKeyboard(userId,pull),messageId);
@@ -807,7 +794,7 @@ async function pullClick(env,query,userId,pullId,position,awardAchievement) {
   const player=await ensurePlayer(env.shop_db,userId),state=player.state,now=Math.floor(Date.now()/1000);
   const pull=state.pull;
   if(!pull||pull.id!==pullId) return await answerCallback(env,query,"Игра уже завершена.",true);
-  const drained=getPullDrain(pull,now);
+  const drained=getPullDrain(pull,Date.now());
   pull.force=drained.force;pull.drainedTicks=drained.drainedTicks;
   if(pull.force<=0) {
     state.pull=null;state.cooldownUntil=now+CAST_COOLDOWN_SECONDS;
@@ -906,15 +893,37 @@ async function handleFishingInventoryItem(db,userId,slot,itemId) {
   await ensureFishingSchema(db);
   const player=await ensurePlayer(db,userId),now=Math.floor(Date.now()/1000);
   if(BOXES[itemId]) {
-    const rewardByBox={box_wooden:{points:300,item:"fw_10"},box_iron:{points:1500,item:"fi_10"},box_golden:{points:5000,item:"fg_10"},box_titan:{points:15000,item:"ft_10"}};
-    const reward=rewardByBox[itemId]; if(!reward) return "Неизвестный ящик.";
-    const result=await db.batch([
-      db.prepare("UPDATE inventory SET item_id=?,uses_left=NULL,expires_at=NULL WHERE telegram_id=? AND slot=? AND item_id=?").bind(reward.item,String(userId),slot,itemId),
-      db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=? AND changes()>0").bind(reward.points,String(userId)),
-    ]);
-    if(Number(result[0]?.meta?.changes||0)===0) return "Этот ящик уже открыт или слот изменился.";
-    const item=BOX_ITEMS[reward.item];
-    return "🎁 <b>"+escapeHtml(BOXES[itemId].name)+" открыт!</b>\n\n💰 Начислено: <b>+"+formatNumber(reward.points)+"🌀</b>\n🎣 Предмет: "+item[0]+" <b>"+escapeHtml(item[1])+"</b> добавлен в этот же слот.";
+    const box=BOXES[itemId],itemsWon=Math.random()<box.itemChance;
+    const state=player.state;
+    let resultText="";
+    const statements=[];
+    statements.push(db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=? AND EXISTS(SELECT 1 FROM fishing_players WHERE telegram_id=? AND revision=?)")
+      .bind(String(userId),slot,itemId,String(userId),player.revision));
+    if(itemsWon) {
+      const pool=boxPool(itemId),rewards=[0,1,2].map(()=>pool[randomInt(0,pool.length-1)]);
+      const free=await freeInventorySlots(db,userId);
+      const granted=rewards.slice(0,free.length),pending=rewards.slice(free.length);
+      state.pendingItems.push(...pending);
+      statements.push(db.prepare("UPDATE fishing_players SET state_json=?,revision=revision+1,updated_at=? WHERE telegram_id=? AND revision=? AND changes()>0")
+        .bind(JSON.stringify(state),now,String(userId),player.revision));
+      for(let index=0;index<granted.length;index+=1) {
+        statements.push(db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE changes()>0")
+          .bind(String(userId),free[index],granted[index]));
+      }
+      resultText="🎁 <b>"+escapeHtml(box.name)+" открыт!</b>\n\nПолучены предметы:\n"+
+        granted.map((id,index)=>BOX_ITEMS[id][0]+" "+escapeHtml(BOX_ITEMS[id][1])+" → слот "+free[index]).join("\n");
+      if(pending.length) resultText+="\n\nПредметов в ожидании: "+pending.length+". Забери их в меню рыбалки.";
+    } else {
+      const points=randomInt(box.points[0],box.points[1]);
+      statements.push(db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=? AND changes()>0")
+        .bind(points,String(userId)));
+      statements.push(db.prepare("UPDATE fishing_players SET revision=revision+1,updated_at=? WHERE telegram_id=? AND revision=? AND changes()>0")
+        .bind(now,String(userId),player.revision));
+      resultText="🎁 <b>"+escapeHtml(box.name)+" открыт!</b>\n\n💰 +"+formatNumber(points)+"🌀";
+    }
+    const results=await db.batch(statements);
+    if(Number(results[0]?.meta?.changes||0)===0) return "Этот предмет уже использован или состояние инвентаря обновилось.";
+    return resultText;
   }
   const item=BOX_ITEMS[itemId],state=player.state;
   const effectText=applyBoost(state,itemId,now);
@@ -942,7 +951,7 @@ export async function getFishingProfileStats(db,userId) {
 }
 export function isFishingMessage(text) {
   const value=String(text||"").trim().toLowerCase().replace(/[.!?]+$/g,"");
-  return ["рыбачить","рыбалка","порыбачить","улов","мой улов","рыба","продать улов","продать рыбу","сбыть улов","забрать предметы рыбалки","ящики","мои ящики"].includes(value);
+  return ["рыбачить","рыбалка","порыбачить","улов","мой улов","рыба","продать улов","продать рыбу","сбыть улов","забрать предметы рыбалки"].includes(value);
 }
 export async function handleFishingMessage(message,env,awardAchievement) {
   const value=String(message?.text||"").trim().toLowerCase().replace(/[.!?]+$/g,"");
@@ -953,7 +962,7 @@ export async function handleFishingMessage(message,env,awardAchievement) {
   else if(["улов","мой улов","рыба"].includes(value)) await showPond(env,chatId,userId);
   else if(["продать улов","продать рыбу","сбыть улов"].includes(value)) await sellPond(env,chatId,userId);
   else if(value==="забрать предметы рыбалки") await claimPending(env,chatId,userId);
-  else if(value==="ящики"||value==="мои ящики") await showBoxes(env,chatId,userId);
+
   return true;
 }
 export async function handleFishingCallback(query,env,awardAchievement) {
@@ -992,13 +1001,6 @@ export async function handleFishingCallback(query,env,awardAchievement) {
     case "rodup": await buyRod(env,chatId,userId,messageId);break;
     case "slotup": await buySlot(env,chatId,userId,messageId);break;
     case "claim": await claimPending(env,chatId,userId,messageId);break;
-    case "boxes": await showBoxes(env,chatId,userId,messageId);break;
-    case "openbox": {
-      const slot=Number(parts[3]),row=await env.shop_db.prepare("SELECT item_id FROM inventory WHERE telegram_id=? AND slot=?").bind(String(userId),slot).first();
-      if(!row||!BOXES[row.item_id]) await sendText(env,chatId,"Ящик в этом слоте не найден.",[[backButton(userId)]],messageId);
-      else { const result=await handleFishingInventoryItem(env.shop_db,userId,slot,row.item_id); await sendText(env,chatId,result||"Ящик не удалось открыть.",[[backButton(userId)]],messageId); }
-      break;
-    }
     case "games":
       await sendText(env,chatId,"🎮 Открой раздел «Игры» через главное меню.",[[{text:"⬅️ Главное меню",callback_data:"gm:"+userId+":home"}]],messageId);
       break;
