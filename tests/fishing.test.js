@@ -19,6 +19,8 @@ import {
   calculateGoodChance,
   calculateBiteWait,
   getPullDrain,
+  getBiteWindowStatus,
+  resolvePullTargetClick,
   isFishingMessage,
   fishingItemLabel,
 } from "../src/fishing.js";
