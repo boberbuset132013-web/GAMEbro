@@ -121,3 +121,14 @@ CREATE TABLE IF NOT EXISTS chat_ai_messages (
 
 CREATE INDEX IF NOT EXISTS idx_chat_ai_messages_chat ON chat_ai_messages(chat_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_ai_messages_user ON chat_ai_messages(user_id, id DESC);
+
+
+CREATE TABLE IF NOT EXISTS minesweeper_games (
+  telegram_id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  message_id INTEGER,
+  board_txt TEXT NOT NULL,
+  opened_json TEXT NOT NULL DEFAULT '[]',
+  revision INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
