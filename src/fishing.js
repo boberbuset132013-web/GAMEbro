@@ -1021,7 +1021,8 @@ export async function handleFishingCallback(query,env,awardAchievement) {
     case "menu": await fishingMenu(env,chatId,userId,messageId);break;
     case "cast": await startCast(env,chatId,userId,messageId);break;
     case "spot": await chooseSpot(env,query,userId,parts[3],parts[4]);break;
-    case "checkbite": await checkBite(env,query,userId,parts[3]);break;\n    case "hook": await hookFish(env,query,userId,parts[3],awardAchievement);break;
+    case "checkbite": await checkBite(env,query,userId,parts[3]);break;
+        case "hook": await hookFish(env,query,userId,parts[3],awardAchievement);break;
     case "pull": await pullClick(env,query,userId,parts[3],Number(parts[4]),awardAchievement);break;
     case "pond": await showPond(env,chatId,userId,messageId);break;
     case "sell": await sellPond(env,chatId,userId,messageId);break;
