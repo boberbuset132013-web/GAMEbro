@@ -111,3 +111,18 @@ test("fishing item IDs display their actual crate and boost names", () => {
   assert.equal(fishingItemLabel("ft_3"), "🪝 Божественный крючок");
   assert.equal(fishingItemLabel("not_a_fishing_item"), null);
 });
+
+test("the hook window has waiting, ready and expired phases",()=>{
+  const cast={phase:"waiting",biteAt:110,biteUntil:113};
+  assert.equal(getBiteWindowStatus(cast,109),"waiting");
+  assert.equal(getBiteWindowStatus(cast,110),"ready");
+  assert.equal(getBiteWindowStatus(cast,113),"ready");
+  assert.equal(getBiteWindowStatus(cast,114),"expired");
+  assert.equal(getBiteWindowStatus({phase:"choose_spot"},110),"inactive");
+});
+
+test("pull minigame adds force only when the moving target is clicked",()=>{
+  const pull={force:4,power:3,correctPos:1};
+  assert.deepEqual(resolvePullTargetClick(pull,1,2),{hitTarget:true,force:7,correctPos:2});
+  assert.deepEqual(resolvePullTargetClick(pull,0,2),{hitTarget:false,force:4,correctPos:1});
+});
