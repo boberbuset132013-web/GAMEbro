@@ -534,36 +534,6 @@ async function halveWorkCooldown(db,userId) {
   return true;
 }
 
-async function buyBoxProduct(db, userId, sku) {
-  const product=BOX_PRODUCTS[sku];
-  if(!product)return null;
-  let rewards=[];
-  if(product.type==="gift"){
-    const roll=Math.random();let cumulative=0;let selected=product.rewards[product.rewards.length-1];
-    for(const entry of product.rewards){cumulative+=entry[0];if(roll<cumulative){selected=entry;break;}}
-    if(selected[1]==="points"){
-      const amount=randomInt(selected[2],selected[3]);
-      const paid=await db.prepare("UPDATE users SET balance=balance-? WHERE telegram_id=? AND balance>=?").bind(product.price,userId,product.price).run();
-      if(!Number(paid.meta?.changes||0))return {ok:false,message:"Не хватает очков: нужно "+formatNumber(product.price)+"🌀.",page:"boxes"};
-      await db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?").bind(amount,userId).run();
-      return {ok:true,message:"🎁 "+product.title+": +"+formatNumber(amount)+"🌀",page:"boxes"};
-    }
-    rewards=[selected[1]];
-  } else rewards=Array.from({length:3},()=>product.pool[randomInt(0,product.pool.length-1)]);
-  const slots=await listFreeSlots(db,userId,0);
-  if(slots.length<rewards.length)return {ok:false,message:"Нужно свободных слотов: "+rewards.length+".",page:"inventory"};
-  const statements=[db.prepare("UPDATE users SET balance=balance-? WHERE telegram_id=? AND balance>=?").bind(product.price,userId,product.price)];
-  for(let i=0;i<rewards.length;i++){
-    statements.push(db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE changes()>0").bind(userId,slots[i],rewards[i]));
-  }
-  try{
-    const result=await db.batch(statements);
-    if(!Number(result[0]?.meta?.changes||0))return {ok:false,message:"Не хватает очков: нужно "+formatNumber(product.price)+"🌀.",page:"boxes"};
-    return {ok:true,message:"Куплено: "+product.title+".\n"+rewards.map((id,i)=>(i+1)+". "+itemLabel(id)+" → слот "+slots[i]).join("\n"),page:"boxes"};
-  }catch{return {ok:false,message:"Покупка не прошла. Проверь свободные слоты и баланс.",page:"boxes"};}
-}
-function randomInt(min,max){return Math.floor(Math.random()*(max-min+1))+min;}
-
 async function buyProduct(db, userId, sku) {
   const boxResult = await buyBoxProduct(db, userId, sku);
   if (boxResult) return boxResult;
