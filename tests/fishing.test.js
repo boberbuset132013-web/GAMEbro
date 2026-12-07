@@ -70,7 +70,7 @@ test("weighted rarity rolls use only the configured rarity groups", () => {
 });
 
 test("fish selection falls back to local species when a rarity is absent", () => {
-  const fish = pickFish(2, "mythic", () => 0);
+  const fish = pickFish(2, "not-a-rarity", () => 0);
   assert.equal(fish[1], "Форель");
 });
 
