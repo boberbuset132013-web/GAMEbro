@@ -130,5 +130,6 @@ CREATE TABLE IF NOT EXISTS minesweeper_games (
   board_txt TEXT NOT NULL,
   opened_json TEXT NOT NULL DEFAULT '[]',
   revision INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  last_activity_at INTEGER NOT NULL DEFAULT 0
 );
