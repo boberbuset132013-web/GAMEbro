@@ -83,8 +83,20 @@ export function selectChatAIModels(modelId, promptText = "") {
   return uniqueIds.slice(0, 3).map((id) => byId.get(id)).filter(Boolean);
 }
 
+export function asksAboutOwnPlayerState(promptText) {
+  const question = String(promptText || "").toLowerCase().replace(/ё/g, "е");
+  const asksAboutSomeoneElse = /@\w+|\b(?:он|она|они|его|ее|их|игрока|другого игрока|чужой|чужого|пользователя)\b/i.test(question);
+  if (asksAboutSomeoneElse) return false;
+
+  const asksBalance = /баланс|сколько.{0,30}(?:у меня|мне).{0,20}(?:очк|денег|голд)|сколько.{0,25}(?:очк|денег|голд).{0,20}(?:у меня|мне)/i.test(question);
+  const asksInventory = /инвентар|(?:мои|мой|моя|у меня).{0,30}(?:предмет|вещ|перки|эффект|баф|усилени)|(?:предмет|вещ|перки|эффект|баф|усилени).{0,30}(?:мои|мой|моя|у меня)|что у меня (?:есть|лежит)/i.test(question);
+  const asksEffects = /активн.{0,25}(?:эффект|перк|баф|усилени)|(?:эффект|перк|баф|усилени).{0,25}(?:у меня|мой|мои|активн)|что у меня за (?:эффект|перк|баф|усилени)/i.test(question);
+  return asksBalance || asksInventory || asksEffects;
+}
+
 export function buildPlayerStateFallback(promptText, playerState) {
   const question = String(promptText || "");
+  if (/@\w+|\b(?:он|она|они|его|ее|их|игрока|другого игрока|чужой|чужого|пользователя)\b/i.test(question)) return null;
   if (/(?:норм|обыч|стандарт).{0,25}баланс|баланс.{0,25}(?:норм|обыч|стандарт)/i.test(question)) {
     return "Фиксированной нормы баланса нет: он зависит от активности и покупок. За одну работу начисляется базово 100–300🌀, а бонусы от перков и усилений добавляются сверху.";
   }
