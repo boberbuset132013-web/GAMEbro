@@ -1,5 +1,8 @@
 const CUBES_COOLDOWN_SECONDS = 60;
+const CUBES_COST = 50;
 const CUBES_WIN_THRESHOLD = 13;
+const CUBES_REWARD_MIN = 200;
+const CUBES_REWARD_MAX = 300;
 
 export function isCubesMessage(text) {
   const value = String(text || "").trim().toLowerCase();
@@ -13,10 +16,10 @@ export function resolveCubesRoll(dice, reward = 0) {
   }
   const total = dice.reduce((sum, value) => sum + value, 0);
   const won = total >= CUBES_WIN_THRESHOLD;
-  if (won && (!Number.isInteger(reward) || reward < 100 || reward > 300)) {
-    throw new RangeError("Winning reward must be between 100 and 300.");
+  if (won && (!Number.isInteger(reward) || reward < CUBES_REWARD_MIN || reward > CUBES_REWARD_MAX)) {
+    throw new RangeError("Winning reward must be between 200 and 300.");
   }
-  return { dice: [...dice], total, won, reward: won ? reward : 0 };
+  return { dice: [...dice], total, won, cost: CUBES_COST, reward: won ? reward : 0 };
 }
 
 export async function handleCubesMessage(message, env) {
@@ -45,34 +48,53 @@ export async function handleCubesMessage(message, env) {
     return true;
   }
 
-  const dice = [randomDie(), randomDie(), randomDie()];
-  const reward = randomInt(100, 300);
-  const result = resolveCubesRoll(dice, reward);
-  const diceText = dice.map((value) => ["⚀","⚁","⚂","⚃","⚄","⚅"][value - 1]).join(" ");
-  if (result.won) {
-    await db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ?")
-      .bind(result.reward, userId).run();
-    const balance = await db.prepare("SELECT balance FROM users WHERE telegram_id = ?")
-      .bind(userId).first();
-    await sendMessage(env.BOT_TOKEN, message.chat.id,
-      "🎲 <b>КУБЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n" +
-      diceText + " = <b>" + result.total + "</b>\n\n" +
-      "🎉 <b>Победа!</b> Начислено: <b>+" + result.reward + "🌀</b>\n" +
-      "💰 Баланс: <b>" + formatNumber(balance?.balance || 0) + "🌀</b>\n" +
-      "⏳ Следующий бросок через 60 секунд.");
-  } else {
-    await sendMessage(env.BOT_TOKEN, message.chat.id,
-      "🎲 <b>КУБЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n" +
-      diceText + " = <b>" + result.total + "</b>\n\n" +
-      "Победа начинается с суммы 13. В этот раз не получилось.\n" +
-      "🛡 Очки не списаны — игра бесплатная.\n" +
-      "⏳ Следующий бросок через 60 секунд.");
-  }
-  return true;
-}
+  const debit = await db.prepare(
+    "UPDATE users SET balance = balance - ? WHERE telegram_id = ? AND balance >= ?",
+  ).bind(CUBES_COST, userId, CUBES_COST).run();
 
-function randomDie() {
-  return randomInt(1, 6);
+  if (Number(debit.meta?.changes || 0) === 0) {
+    await db.prepare("DELETE FROM cube_cooldowns WHERE telegram_id = ? AND last_played_at = ?")
+      .bind(userId, now).run();
+    const user = await db.prepare("SELECT balance FROM users WHERE telegram_id = ?").bind(userId).first();
+    await sendMessage(env.BOT_TOKEN, message.chat.id,
+      "🎲 Для игры нужно 50🌀. Твой баланс: " + formatNumber(user?.balance || 0) + "🌀.");
+    return true;
+  }
+
+  const dice = [];
+  try {
+    for (let index = 0; index < 3; index += 1) {
+      const result = await sendDice(env.BOT_TOKEN, message.chat.id);
+      dice.push(result.dice.value);
+    }
+  } catch (error) {
+    await db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ?")
+      .bind(CUBES_COST, userId).run();
+    await db.prepare("DELETE FROM cube_cooldowns WHERE telegram_id = ? AND last_played_at = ?")
+      .bind(userId, now).run();
+    throw error;
+  }
+
+  const reward = randomInt(CUBES_REWARD_MIN, CUBES_REWARD_MAX);
+  const outcome = resolveCubesRoll(dice, reward);
+  if (outcome.won) {
+    await db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ?")
+      .bind(outcome.reward, userId).run();
+  }
+
+  const user = await db.prepare("SELECT balance FROM users WHERE telegram_id = ?").bind(userId).first();
+  const diceFaces = dice.map((value) => ["⚀","⚁","⚂","⚃","⚄","⚅"][value - 1]).join(" + ");
+  const outcomeText = outcome.won
+    ? "🎉 <b>Победа!</b> Начислено: <b>+" + outcome.reward + "🌀</b>"
+    : "Не хватило до победы. Списано <b>50🌀</b> за попытку.";
+  await sendMessage(env.BOT_TOKEN, message.chat.id,
+    "🎲 <b>КУБЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n" +
+    diceFaces + " = <b>" + outcome.total + "</b>\n\n" +
+    outcomeText + "\n" +
+    "💰 Баланс: <b>" + formatNumber(user?.balance || 0) + "🌀</b>\n" +
+    "🏆 Для победы нужно набрать 13 или больше.\n" +
+    "⏳ Следующий бросок через 60 секунд.");
+  return true;
 }
 
 function randomInt(min, max) {
@@ -81,6 +103,20 @@ function randomInt(min, max) {
 
 function formatNumber(value) {
   return Number(value || 0).toLocaleString("ru-RU");
+}
+
+async function sendDice(token, chatId) {
+  const response = await fetch("https://api.telegram.org/bot" + token + "/sendDice", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, emoji: "🎲" }),
+  });
+  const result = await response.json();
+  if (!response.ok || result?.ok !== true || !Number.isInteger(result?.result?.dice?.value) ||
+      result.result.dice.value < 1 || result.result.dice.value > 6) {
+    throw new Error("Telegram sendDice failed: " + (result?.description || response.status));
+  }
+  return result.result;
 }
 
 async function sendMessage(token, chatId, text) {
