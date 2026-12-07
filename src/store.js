@@ -23,7 +23,9 @@ const CATALOG = {
   medallion: { emoji: "🏅", title: "Медальон", description: "+18% к награде за работу" },
   lollipop: { emoji: "🍭", title: "Леденец", description: "−8 минут к перезарядке работы" },
   soda_hat: { emoji: "🧢", title: "Шапка", description: "Работа доступна в 2 раза быстрее и +300 к награде" },
-  chef_hat: { emoji: "👨‍🍳", title: "Повар", description: "Съедобные предметы активируют бонус повара; применение еды пока ожидает каталог предметов" },
+  chef_hat: { emoji: "👨‍🍳", title: "Повар", description: "Еда даёт +50🌀 и +15% к выплатам за работу на 10 минут" },
+  small_gift_box: { emoji: "🎁", title: "Малый подарок" }, big_gift_box: { emoji: "🎁", title: "Большой подарок" },
+  mystery_box: { emoji: "📦", title: "Таинственный бокс" }, iron_box: { emoji: "🧱", title: "Железный ящик" }, drinks_box: { emoji: "🥤", title: "Короб напитков" },
   // Обычные предметы из переданного items.py. Эффекты старого бота здесь не предполагаются.
   bear: { emoji: "🧸", title: "Плюшевый медведь" },
   coffee: { emoji: "☕", title: "Кофе" },
@@ -67,6 +69,13 @@ const CATALOG = {
   glitch: { emoji: "", title: "Г▲ИТ4" },
 };
 const PROMO_ELIGIBLE_ITEMS = new Set(["bear", "coffee", "tea", "chocolate", "lemonade"]);
+const BOX_PRODUCTS = { small_gift:{itemId:"small_gift_box",title:"Малый подарок",price:590}, big_gift:{itemId:"big_gift_box",title:"Большой подарок",price:3000}, mystery_box:{itemId:"mystery_box",title:"Таинственный бокс",price:8000}, iron_box:{itemId:"iron_box",title:"Железный ящик",price:1500}, drinks_box:{itemId:"drinks_box",title:"Короб напитков",price:2500}, dimentor_food_set:{itemId:"dimentor_food_set",title:"Комплект еды Диментора",price:3500} };
+const BOX_ITEM_TO_SKU = Object.fromEntries(Object.entries(BOX_PRODUCTS).map(([sku,p])=>[p.itemId,sku]));
+const IRON_BOX_POOL = ["laptop","milkshake","wand","heart","dimentor_tea"];
+const DRINKS_POOL = ["tea","beer","lemonade","coffee","milkshake"];
+const MYSTERY_POOL = ["pills_jar","suspicious_eye","dice_of_fate","mirror","crystal_ball","chaos_potion"];
+const DIMENTOR_FOOD_WEIGHTS = [["dimentor_burger",25],["dimentor_sandwich",25],["dimentor_lunch",18],["dimentor_coffee",15],["dimentor_chocolate",8],["dimentor_tea",6],["spaghetti",3]];
+const EDIBLE_ITEMS = new Set(["beer","chocolate","lemonade","coffee","tea","milkshake","dimentor_tea","dimentor_burger","dimentor_sandwich","dimentor_lunch","dimentor_coffee","dimentor_chocolate","spaghetti"]);
 
 const BASE_SLOTS = 20;
 const VIP_EXTRA_SLOTS = 10;
@@ -119,6 +128,9 @@ async function initializeStoreSchema(db) {
 
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory(telegram_id, slot)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_user_perks_user ON user_perks(telegram_id)").run();
+  const userInfo = await db.prepare("PRAGMA table_info(users)").all();
+  const userColumns = new Set((userInfo.results || []).map((column) => column.name));
+  if (!userColumns.has("chef_buff_until")) await db.prepare("ALTER TABLE users ADD COLUMN chef_buff_until INTEGER NOT NULL DEFAULT 0").run();
 
   // Preserve legacy balances where only the decimal gold column was populated.
   await db.prepare("UPDATE users SET gold_bits = CAST(ROUND(gold * 10) AS INTEGER) WHERE gold_bits = 0 AND gold > 0").run();
