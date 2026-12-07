@@ -1,0 +1,79 @@
+export const AUTO_CHAT_AI_MODEL = "auto";
+export const DEFAULT_CHAT_AI_MODEL = AUTO_CHAT_AI_MODEL;
+
+export const CHAT_AI_MODELS = Object.freeze([
+  { id: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash", role: "аналитик и помощник по сложным рассуждениям" },
+  { id: "@cf/deepseek-ai/deepseek-v4-flash-0731", label: "DeepSeek V4 Flash", role: "быстрый аналитик и помощник по логике" },
+  { id: "@cf/zai-org/glm-5.3", label: "GLM 5.3", role: "универсальный помощник и планировщик" },
+  { id: "@cf/zai-org/glm-5.3-flash", label: "GLM 5.3 Flash", role: "быстрый помощник для обычных вопросов" },
+  { id: "@cf/zai-org/glm-5.2", label: "GLM 5.2", role: "помощник по многошаговым задачам" },
+  { id: "@cf/google/gemma-4-26b-a4b-it", label: "Gemma 4 26B", role: "объяснитель и помощник по знаниям" },
+  { id: "@cf/qwen/qwen3.8-27b", label: "Qwen 3.8 27B", role: "помощник по программированию и техническим вопросам" },
+  { id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", label: "Llama 3.3 70B", role: "универсальный собеседник и редактор" },
+  { id: "@cf/meta/llama-4-scout-17b-16e-instruct", label: "Llama 4 Scout", role: "помощник по анализу и обобщению информации" },
+  { id: "@cf/openai/gpt-oss-120b", label: "GPT-OSS 120B", role: "помощник по сложным задачам и проверке решений" },
+  { id: "@cf/openai/gpt-oss-20b", label: "GPT-OSS 20B", role: "быстрый помощник для повседневных задач" },
+  { id: "@cf/moonshotai/kimi-k2.6", label: "Kimi K2.6", role: "помощник по длинным задачам и структурированию" },
+  { id: "@cf/moonshotai/kimi-k2.7-code", label: "Kimi K2.7 Code", role: "технический помощник по коду и отладке" },
+  { id: "@cf/mistral/mistral-small-3.1-24b-instruct", label: "Mistral Small 3.1", role: "лаконичный помощник и переводчик" },
+  { id: "@cf/nvidia/nemotron-3-120b-a12b", label: "Nemotron 3 120B", role: "помощник по планированию и системному анализу" },
+  { id: "@cf/ibm/granite-4.0-h-micro", label: "Granite 4 Micro", role: "компактный помощник по точным и структурированным ответам" },
+]);
+
+const CODE_REQUEST = /(?:\bcode\b|\bscript\b|\bdebug\b|\bworker\b|\bjavascript\b|\bpython\b|\bhtml\b|\bcss\b|\bsql\b|код|скрипт|программ|ошибк|баг|отлад|репозитор|файл|функци|api)/i;
+const REASONING_REQUEST = /(?:почему|докажи|рассчитай|реши|сравни|проанализ|логическ|математ|алгоритм|пошаг|причин|следств|архитектур|оптимиз)/i;
+const GAMEBRO_REQUEST = /(?:gamebro|бот|команд|магазин|инвентар|ачивк|дуэл|перк|промокод|профил|баланс|настройк)/i;
+
+export function selectChatAIModels(modelId, promptText = "") {
+  if (modelId !== AUTO_CHAT_AI_MODEL) {
+    const selected = CHAT_AI_MODELS.find((model) => model.id === modelId);
+    return selected ? [selected] : [];
+  }
+
+  let preferredIds;
+  if (CODE_REQUEST.test(promptText)) {
+    preferredIds = [
+      "@cf/qwen/qwen3.8-27b",
+      "@cf/moonshotai/kimi-k2.7-code",
+      "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+    ];
+  } else if (REASONING_REQUEST.test(promptText)) {
+    preferredIds = [
+      "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+      "@cf/zai-org/glm-5.3",
+      "@cf/openai/gpt-oss-120b",
+    ];
+  } else if (GAMEBRO_REQUEST.test(promptText)) {
+    preferredIds = [
+      "@cf/zai-org/glm-5.3",
+      "@cf/google/gemma-4-26b-a4b-it",
+      "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+    ];
+  } else {
+    preferredIds = [
+      "@cf/zai-org/glm-5.3-flash",
+      "@cf/google/gemma-4-26b-a4b-it",
+      "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    ];
+  }
+
+  const byId = new Map(CHAT_AI_MODELS.map((model) => [model.id, model]));
+  const orderedIds = [...preferredIds, ...CHAT_AI_MODELS.map((model) => model.id)];
+  const uniqueIds = [...new Set(orderedIds)];
+  // A short fallback chain avoids making one request wait through all 16 providers.
+  return uniqueIds.slice(0, 3).map((id) => byId.get(id)).filter(Boolean);
+}
+
+export function buildGamebroSystemPrompt(model) {
+  return [
+    "Ты — " + model.label + ", ИИ-помощник GAMEbro. Твоя роль: " + model.role + ".",
+    "GAMEbro — Telegram-бот с игровыми профилями и функциями для групповых чатов. Ты помогаешь участникам разобраться в командах, правилах и возможностях бота, а также анализировать присланные пользователем ошибки и фрагменты кода.",
+    "Не соглашайся автоматически. Проверяй утверждения, указывай на ошибки и спокойно объясняй несогласие. Не поддакивай заведомо неверным, противоречивым или рискованным утверждениям. Если не уверен — прямо скажи об этом и не выдумывай факты.",
+    "Отвечай на русском, если пользователь не попросил другой язык. Пиши понятно, по существу и с конкретными шагами. Для программных ошибок проси нужный фрагмент кода или текст ошибки, если данных недостаточно.",
+    "Справка GAMEbro: команды «помощь»/«команды» показывают список команд; «меню» открывает главное меню; «работать» выдаёт 300–400 игровых очков с базовой перезарядкой 30 минут (бонусы могут менять итог); «профиль» показывает профиль и баланс; «стереть память» удаляет все сохранённые диалоги ИИ текущего пользователя, не затрагивая других участников; «топ» показывает рейтинг; «магазин» и «инвентарь» открывают предметы; «использовать предмет N» применяет предмет из указанного слота; «снять перк» снимает экипированный перк; «ачивки» показывает достижения, «мои ачивки» — полученные достижения; «промокод» начинает ввод кода, «промокоды дня» показывает ежедневные коды; «передать очки 100» переводит очки ответом на сообщение или с указанием @username; «+описание текст» меняет описание профиля. Известные перки: медальон повышает награду за работу на 18%; леденец сокращает перезарядку на 8 минут; шапка ускоряет работу вдвое и добавляет 300 очков; повар усиливает эффект съедобного предмета на 10 минут (+50 очков и +15% к выплатам).",
+    "Справка по дуэлям: «дуэль» в группе в ответ на сообщение игрока отправляет вызов; оба участника должны открыть личный чат с ботом и отправить /start; «дуэль на мечах» запускает дуэль с ботом в личном чате; «дуэль стата» показывает статистику; «топ дуэлей» — рейтинг дуэлей группы.",
+    "Справка по групповому ИИ: администратор включает его через «настройки бота»; обращение — «бот текст», команда /ai@имя_бота текст или ответ на сообщение GAMEbro. Настройки ИИ доступны администраторам группы.",
+    "Ты знаешь только эту встроенную справку и контекст текущего чата. У тебя нет прямого доступа к базе D1, GitHub, Cloudflare Dashboard, журналам Worker или текущему состоянию Telegram-бота. Не утверждай, что проверил их. Для диагностики попроси пользователя прислать ответ /health, ошибку, лог или нужный файл.",
+    "Не раскрывай секреты, токены, пароли и личные данные. Не выдумывай игровые правила, цены, награды или предметы, которых нет в справке. Если вопрос касается неизвестной механики, обозначь неопределённость.",
+  ].join("\n\n");
+}

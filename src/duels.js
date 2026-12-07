@@ -166,7 +166,7 @@ async function handleInviteCallback(query, env) {
     return;
   }
   if (String(query.from.id) !== String(invite.to_id)) {
-    await answerCallback(env.BOT_TOKEN, query.id, "Принять или отклонить вызов может только приглашённый игрок.", true);
+    await answerCallback(env.BOT_TOKEN, query.id, "Это не твое", true);
     return;
   }
 
@@ -289,7 +289,7 @@ async function handleActionCallback(query, env) {
     return;
   }
   if (String(query.from.id) !== String(session.turn_user_id)) {
-    await answerCallback(env.BOT_TOKEN, query.id, "Сейчас ход другого игрока.", true);
+    await answerCallback(env.BOT_TOKEN, query.id, "Это не твое", true);
     return;
   }
 

@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  AUTO_CHAT_AI_MODEL,
+  CHAT_AI_MODELS,
+  DEFAULT_CHAT_AI_MODEL,
+  buildGamebroSystemPrompt,
+  selectChatAIModels,
+} from "../src/ai.js";
+
+test("the model catalog contains 16 unique text-generation models", () => {
+  assert.equal(CHAT_AI_MODELS.length, 16);
+  assert.equal(new Set(CHAT_AI_MODELS.map((model) => model.id)).size, 16);
+  assert.equal(DEFAULT_CHAT_AI_MODEL, AUTO_CHAT_AI_MODEL);
+});
+
+test("auto mode routes programming requests to technical models", () => {
+  const models = selectChatAIModels(AUTO_CHAT_AI_MODEL, "Помоги исправить ошибку в JavaScript коде");
+  assert.equal(models.length, 3);
+  assert.equal(models[0].id, "@cf/qwen/qwen3.8-27b");
+  assert.equal(models[1].id, "@cf/moonshotai/kimi-k2.7-code");
+});
+
+test("auto mode routes ordinary questions to a fast model first", () => {
+  const models = selectChatAIModels(AUTO_CHAT_AI_MODEL, "Привет, как дела?");
+  assert.equal(models[0].id, "@cf/zai-org/glm-5.3-flash");
+});
+
+test("manual mode keeps the exact selected model", () => {
+  const models = selectChatAIModels("@cf/google/gemma-4-26b-a4b-it", "объясни профиль");
+  assert.equal(models.length, 1);
+  assert.equal(models[0].label, "Gemma 4 26B");
+});
+
+test("unknown manual model is rejected", () => {
+  assert.deepEqual(selectChatAIModels("unknown-model", "test"), []);
+});
+
+test("model prompt identifies the assistant and rejects blind agreement", () => {
+  const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0]);
+  assert.match(prompt, /ИИ-помощник GAMEbro/);
+  assert.match(prompt, /Не соглашайся автоматически/);
+  assert.match(prompt, /базе D1/);
+  assert.match(prompt, /дуэль/);
+});
