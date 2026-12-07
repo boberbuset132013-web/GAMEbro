@@ -1,8 +1,7 @@
 const CUBES_COOLDOWN_SECONDS = 60;
 const CUBES_WIN_THRESHOLD = 13;
-const CUBES_REWARD_MIN = 300;
-const CUBES_REWARD_MAX = 400;
-const CUBES_DICE_DELAY_MS = 1400;
+const CUBES_REWARD_MIN = 200;
+const CUBES_REWARD_MAX = 300;
 
 export function isCubesMessage(text) {
   const value = String(text || "").trim().toLowerCase();
@@ -17,7 +16,7 @@ export function resolveCubesRoll(dice, reward = 0) {
   const total = dice.reduce((sum, value) => sum + value, 0);
   const won = total >= CUBES_WIN_THRESHOLD;
   if (won && (!Number.isInteger(reward) || reward < CUBES_REWARD_MIN || reward > CUBES_REWARD_MAX)) {
-    throw new RangeError("Winning reward must be between 300 and 400.");
+    throw new RangeError("Winning reward must be between 200 and 300.");
   }
   return { dice: [...dice], total, won, reward: won ? reward : 0 };
 }
@@ -53,7 +52,6 @@ export async function handleCubesMessage(message, env) {
     for (let index = 0; index < 3; index += 1) {
       const result = await sendDice(env.BOT_TOKEN, message.chat.id);
       dice.push(result.dice.value);
-      if (index < 2) await delay(CUBES_DICE_DELAY_MS);
     }
   } catch (error) {
     await db.prepare("DELETE FROM cube_cooldowns WHERE telegram_id = ? AND last_played_at = ?")
@@ -79,13 +77,8 @@ export async function handleCubesMessage(message, env) {
     outcomeText + "\n" +
     "💰 Баланс: <b>" + formatNumber(user?.balance || 0) + "🌀</b>\n" +
     "🏆 Для победы нужно набрать 13 или больше.\n" +
-    "🎲 Кости настоящие, шанс шестёрки у каждой — 1/6 (настройка Telegram).\n" +
     "⏳ Следующий бросок через 60 секунд.");
   return true;
-}
-
-function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function randomInt(min, max) {
