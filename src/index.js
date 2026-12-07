@@ -51,6 +51,7 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
   { command: "creators", description: "Создатели GAMEbro" },
   { command: "shop", description: "Магазин" },
   { command: "inventory", description: "Инвентарь" },
+  { command: "description", description: "Изменить описание профиля" },
   { command: "ai_settings", description: "Настройки ИИ группы" },
   { command: "ai_on", description: "Включить ИИ группы" },
   { command: "ai_off", description: "Выключить ИИ группы" },
