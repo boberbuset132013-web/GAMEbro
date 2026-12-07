@@ -64,6 +64,38 @@ export function selectChatAIModels(modelId, promptText = "") {
   return uniqueIds.slice(0, 3).map((id) => byId.get(id)).filter(Boolean);
 }
 
+export function buildPlayerStateFallback(promptText, playerState) {
+  const question = String(promptText || "");
+  if (/(?:норм|обыч|стандарт).{0,25}баланс|баланс.{0,25}(?:норм|обыч|стандарт)/i.test(question)) {
+    return "Фиксированной нормы баланса нет: он зависит от активности и покупок. За одну работу начисляется базово 100–300🌀, а бонусы от перков и усилений добавляются сверху.";
+  }
+  if (!playerState) return null;
+
+  const lines = String(playerState).split(/\\r?\\n/);
+  const takeSection = (start, end) => {
+    const first = lines.findIndex((line) => line.startsWith(start));
+    if (first < 0) return "";
+    let last = lines.length;
+    if (end) {
+      const endIndex = lines.findIndex((line, index) => index > first && line.startsWith(end));
+      if (endIndex >= 0) last = endIndex;
+    }
+    return lines.slice(first, last).join("\\n");
+  };
+
+  if (/(?:инвентар|мои предмет|предметы|что у меня есть)/i.test(question)) {
+    return "Твой инвентарь:\\n" + (takeSection("Инвентарь (", "Купленные перки:") || "Информация об инвентаре не найдена.");
+  }
+  if (/(?:эффект|перки|перк|баф|усилени)/i.test(question)) {
+    return "Твои перки и активные эффекты:\\n" +
+      (takeSection("Купленные перки:") + "\\n" + takeSection("Активные эффекты и статусы:") || "Активные эффекты не найдены.");
+  }
+  if (/(?:баланс|сколько.{0,25}(?:очк|денег|голд)|голд)/i.test(question)) {
+    return lines.filter((line) => /^(?:Баланс:|Голда:|Купленные перки:)/.test(line)).join("\\n") || "Не удалось прочитать баланс.";
+  }
+  return "Твои игровые данные:\\n" + String(playerState);
+}
+
 const GAMEBRO_CREATOR_USERNAME = "Spamton_BigShot_hahaha";
 
 export function buildGamebroSystemPrompt(model, context = {}) {
