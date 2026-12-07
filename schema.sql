@@ -100,3 +100,24 @@ CREATE INDEX IF NOT EXISTS idx_duel_sessions_p1 ON duel_sessions(p1_id, status);
 CREATE INDEX IF NOT EXISTS idx_duel_sessions_p2 ON duel_sessions(p2_id, status);
 CREATE INDEX IF NOT EXISTS idx_duel_invites_pending ON duel_invites(to_id, status, expires_at);
 CREATE INDEX IF NOT EXISTS idx_duel_stats_chat ON duel_stats(chat_id, wins DESC, losses ASC);
+
+
+CREATE TABLE IF NOT EXISTS chat_ai_settings (
+  chat_id TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  model_id TEXT NOT NULL DEFAULT 'auto',
+  agree_mode TEXT NOT NULL DEFAULT 'default',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS chat_ai_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+  content TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_ai_messages_chat ON chat_ai_messages(chat_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_ai_messages_user ON chat_ai_messages(user_id, id DESC);
