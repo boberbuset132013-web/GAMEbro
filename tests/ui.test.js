@@ -4,18 +4,18 @@ import { MAIN_MENU_ACTIONS, mainMenuKeyboard, normalizeLegacyCallbackData, chatA
 
 test("main menu contains exactly the six navigation sections", () => {
   const labels = MAIN_MENU_ACTIONS.map(([label]) => label);
-  assert.deepEqual(labels, ["👤 Профиль", "🛒 Магазин", "🎒 Инвентарь", "🏆 Достижения", "📊 Топ игроков", "❔ Помощь"]);
+  assert.deepEqual(labels, ["👤 Профиль", "🛒 Магазин", "🎒 Инвентарь", "🏆 Достижения", "🎮 Игры", "⚔️ Дуэли", "📊 Топ игроков", "❔ Команды"]);
   assert.equal(labels.some((label) => /работ|дуэл|промокод/i.test(label)), false);
 });
 
 test("main menu creates six valid owner-scoped Telegram callback payloads", () => {
   const rows = mainMenuKeyboard(123456789).reply_markup.inline_keyboard;
   const buttons = rows.flat();
-  assert.equal(buttons.length, 6);
-  assert.deepEqual(rows.map((row) => row.length), [2, 2, 2]);
+  assert.equal(buttons.length, 8);
+  assert.deepEqual(rows.map((row) => row.length), [2, 2, 2, 2]);
   assert.deepEqual(buttons.map((button) => button.callback_data), [
     "gm:123456789:profile", "gm:123456789:shop", "gm:123456789:inventory",
-    "gm:123456789:achievements", "gm:123456789:top", "gm:123456789:help",
+    "gm:123456789:achievements", "gm:123456789:games", "gm:123456789:duels", "gm:123456789:top", "gm:123456789:help",
   ]);
   for (const button of buttons) assert.ok(button.callback_data.length <= 64);
 });
