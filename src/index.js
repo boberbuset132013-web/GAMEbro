@@ -5,6 +5,7 @@ import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, pars
 import { CHAT_AI_MODELS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, selectChatAIModels, buildGamebroSystemPrompt } from "./ai.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 import { handleCubesMessage } from "./cubes.js";
+import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats } from "./fishing.js";
 
 const BOT_VERSION = "1.0.0";
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
@@ -46,6 +47,7 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
   { command: "profile", description: "Мой профиль" },
   { command: "work", description: "Получить игровые очки" },
   { command: "cubes", description: "Бесплатная игра в кости" },
+  { command: "fish", description: "Рыбалка" },
   { command: "top", description: "Топ игроков" },
   { command: "achievements", description: "Достижения" },
   { command: "creators", description: "Создатели GAMEbro" },
@@ -63,7 +65,7 @@ const COMMANDS = [
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
   "создатели", "создатель", "creators", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
-  "настройка бота", "настройки бота", "настройка ии", "настройки ии", "стереть память",
+  "настройка бота", "настройки бота", "настройка ии", "настройки ии", "стереть память", "fish",
   "включить ии", "выключить ии", "ai_settings", "ai_on", "ai_off",
 ];
 
@@ -492,7 +494,7 @@ async function handleUpdate(update, env) {
       /^\/search(?:@\w+)?(?:\s|$)/i.test(rawText) ||
      Boolean(message.reply_to_message?.from?.is_bot));
   if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix &&
-      !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate &&
+      !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !promoInputCandidate &&
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed) return;
   await ensureSchema(env.shop_db);
   await ensureUser(env.shop_db, message.from);
@@ -540,6 +542,12 @@ async function handleUpdate(update, env) {
     return;
   }
   if (await handlePromoSessionInput(message, message.from, env)) return;
+
+  if (isFishingMessage(rawText) || command === "fish") {
+    await ensureStoreSchema(env.shop_db);
+    await handleFishingMessage({ ...message, text: command === "fish" ? "рыбалка" : rawText }, env, awardAchievement);
+    return;
+  }
 
   if (await handleCubesMessage(message, env)) return;
   if (await handleStoreMessage(message, env)) return;
@@ -728,6 +736,7 @@ async function handleProfile(message, user, env) {
     .first();
 
   if (!row) throw new Error("Player profile was not found.");
+  const fishingStats = await getFishingProfileStats(env.shop_db, String(user.id));
   const achievementStats = await env.shop_db.prepare(
     "SELECT COUNT(*) AS total FROM user_achievements WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
@@ -748,7 +757,9 @@ async function handleProfile(message, user, env) {
     "🏅 Экипировано: " + equipped + "\n" +
     "🧰 Работ: <b>" + formatNumber(row.work_count) + "</b> | Передач: <b>" + formatNumber(row.transfer_count) + "</b>\n" +
     "🔥 Серия входов: <b>" + formatNumber(row.login_streak) + " дн.</b>\n" +
-    "🏆 Достижения: <b>" + formatNumber(achievementStats?.total || 0) + "/" + ACHIEVEMENTS.length + "</b>\n\n" +
+    "🏆 Достижения: <b>" + formatNumber(achievementStats?.total || 0) + "/" + ACHIEVEMENTS.length + "</b>\n" +
+    "🎣 Рыбалка: <b>" + escapeHtml(fishingStats.rodName) + "</b> · улов: <b>" + formatNumber(fishingStats.fishCount) + "</b> рыб / видов: <b>" + fishingStats.fishKinds + "</b>\n" +
+    "🪱 Приманка: <b>" + fishingStats.baitCount + "/" + fishingStats.baitMax + "</b> · локация №<b>" + fishingStats.loc + "</b>\n\n" +
     "📝 <i>" + description + "</i>";
 
   await sendOrEditMessage(env.BOT_TOKEN, message.chat.id, message.editMessageId, profile, mainMenuKeyboard(user.id));
@@ -1241,6 +1252,7 @@ async function showGamesMenu(message,user,env) {
   const id = String(user.id);
   const keyboard = { reply_markup:{ inline_keyboard:[
     [{ text:"🎲 Кубы",callback_data:"gm:"+id+":cubes" }],
+    [{ text:"🎣 Рыбалка",callback_data:"gm:"+id+":fishing" }],
     [{ text:"⚔️ Дуэли",callback_data:"gm:"+id+":duels" }],
     [{ text:"⬅️ Главное меню",callback_data:"gm:"+id+":home" }],
   ] } };
@@ -1264,7 +1276,7 @@ async function dispatchCallbackQuery(query, env) {
     rawData: rawData.slice(0, 64),
     normalizedData: String(normalizedQuery.data || "").slice(0, 64),
   }));
-  const handlers = [handleChatAICallback, handleMenuCallback, handleDuelCallback, handleStoreCallback];
+  const handlers = [handleChatAICallback, handleFishingCallback, handleMenuCallback, handleDuelCallback, handleStoreCallback];
   try {
     for (const handler of handlers) {
       if (await handler(normalizedQuery, env)) return;
@@ -1766,6 +1778,11 @@ async function handleMenuCallback(query,env) {
         fakeMessage.text = "кубы";
         await handleCubesMessage(fakeMessage,env);
         break;
+      case "fishing":
+        await ensureStoreSchema(env.shop_db);
+        fakeMessage.text = "рыбалка";
+        await handleFishingMessage(fakeMessage,env,awardAchievement);
+        break;
       case "duels":
         await showDuelMenu(fakeMessage,query.from,env);
         break;
@@ -1834,6 +1851,8 @@ async function handleHelp(message,env) {
   const text="🎮 <b>GAMEbro · КОМАНДЫ</b>\n━━━━━━━━━━━━━━━━\n\n"+
     "💼 <code>работать</code> — 100–300 базовых очков, бонусы отдельно\n"+
     "🎲 <code>кубы</code> — бесплатная игра в кости без ставки\n"+
+    "🎣 <code>рыбалка</code> — ловля рыбы, улучшения, локации и продажа улова\n"+
+    "📦 <code>улов</code> / <code>продать улов</code> — посмотреть или продать рыбу\n"+
     "🛒 <code>магазин</code> — открыть магазин\n"+
     "🎒 <code>инвентарь</code> — список предметов\n"+
     "🧩 <code>использовать предмет N</code> — применить предмет\n"+
