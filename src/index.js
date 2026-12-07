@@ -677,9 +677,8 @@ async function handleWork(message, user, env) {
   const subtotal = reward + perkBonus + medallionBonus + nextWorkBonus + flatWorkBonus;
   const chefBuffActive = Number(player?.chef_buff_until || 0) > nowSeconds;
   const chefBuffBonus = chefBuffActive ? Math.round(subtotal * 0.15) : 0;
-  const totalReward = subtotal + chefBuffBonus;
-  const bonusExplanation = totalReward > 300
-    ? "\nℹ️ Базовая выплата — 100–300🌀. Остальное начислено активными бонусами предметов и перков." : "";
+  const totalReward = Math.min(WORK_REWARD_MAX, subtotal + chefBuffBonus);
+  const bonusExplanation = "";
   await db.prepare(
     "UPDATE users SET balance = balance + ?, work_count = work_count + 1, " +
     "work_bonus_amount = CASE WHEN work_bonus_until = ? AND work_bonus_amount = ? AND work_bonus_until > ? THEN 0 ELSE work_bonus_amount END, " +
@@ -1253,7 +1252,7 @@ async function showGamesMenu(message,user,env) {
   ] } };
   await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,
     "🎮 <b>ИГРЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n\n" +
-    "🎲 <b>Кубы</b> — бесплатный бросок трёх костей. За победу начисляются очки; проигрыш не списывает баланс.\n\n" +
+    "🎲 <b>Кубы</b> — три анимированные кости. Попытка стоит 50 очков, победа приносит 200–300.\n\n" +
     "⚔️ <b>Дуэли</b> — игра с ботом или вызов игрока.",
     keyboard);
 }
