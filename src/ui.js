@@ -10,6 +10,23 @@ export const MAIN_MENU_ACTIONS = Object.freeze([
   Object.freeze(["🎁 Промокоды дня", "daily_promos"]),
 ]);
 
+export function chatAICallbackData(userId, action) {
+  const ownerId = String(userId);
+  const normalizedAction = String(action || "");
+  if (!/^\\d{1,20}$/.test(ownerId)) {
+    throw new TypeError("A valid Telegram user ID is required for AI settings buttons.");
+  }
+  if (!/^(toggle_on|toggle_off|models|mode|back|model:\\d{1,2})$/.test(normalizedAction)) {
+    throw new TypeError("Unknown AI settings action.");
+  }
+  return "gai:" + ownerId + ":" + normalizedAction;
+}
+
+export function parseChatAICallback(data) {
+  const match = String(data || "").match(/^gai:(\\d{1,20}):(toggle_on|toggle_off|models|mode|back|model:\\d{1,2})$/);
+  return match ? { ownerId: match[1], action: match[2] } : null;
+}
+
 export function mainMenuKeyboard(userId) {
   const ownerId = String(userId);
   if (!/^\d{1,20}$/.test(ownerId)) {
