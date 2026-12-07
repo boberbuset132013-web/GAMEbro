@@ -64,7 +64,7 @@ export function normalizeLegacyCallbackData(data) {
   match = value.match(/^(shop_next|shop_prev|perks_show)_(\d{1,20})$/);
   if (match) {
     const [, action, owner] = match;
-    if (action === "shop_next") return "gb:page:" + owner + ":archive";
+    if (action === "shop_next") return "gb:page:" + owner + ":shop";
     if (action === "shop_prev") return "gb:page:" + owner + ":shop";
     return "gb:page:" + owner + ":perks_owned";
   }
@@ -87,11 +87,8 @@ export function normalizeLegacyCallbackData(data) {
     return "gb:buy:" + owner + ":" + sku;
   }
 
-  match = value.match(/^(buy_small_gift|buy_big_gift|buy_iron|buy_foodset|buy_drinkbox|buy_mystery)_(\d{1,20})$/);
-  if (match) {
-    const sku = { buy_small_gift:"small_gift", buy_big_gift:"big_gift", buy_iron:"iron_box", buy_foodset:"dimentor_food_set", buy_drinkbox:"drinks_box", buy_mystery:"mystery_box" }[match[1]];
-    return "gb:buy:" + match[2] + ":" + sku;
-  }
+  match = value.match(/^buy_(small_gift|big_gift|iron|foodset|drinkbox|mystery)_(\d{1,20})$/);
+  if (match) return "gb:page:" + match[1] + ":shop";
 
   match = value.match(/^promo_enter_(\d{1,20})$/);
   if (match) return "gm:" + match[1] + ":promo";
