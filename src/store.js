@@ -323,7 +323,7 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
       "💰 <b>Обмен очков на голду</b>\n" +
       "0,1 голды — 1 000🌀\n1 голда — 10 000🌀\n10 голды — 100 000🌀\n\n" +
       "👑 VIP — 120 голды\n☑️ Синяя галочка — 500 голды\n\n" +
-      "📦 Составы старых наборов и ящиков смотри на странице «Архивные наборы и ящики». Их точные пулы восстановлены по исходным файлам v7.5; покупка и эффекты этих наборов в текущем GAMEbro ещё не подключены.";
+      "📦 Покупай подарки, ящики и комплекты ниже. Состав и шансы смотри в «Наборы и ящики».";
     keyboard = [
       [btn("💰 +0,1 голды (1 000)", buyData(userId, "gold_bit"))],
       [btn("💰 +1 голда (10 000)", buyData(userId, "gold"))],
@@ -331,6 +331,10 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
       [btn("👑 VIP (120 голды)", buyData(userId, "vip"))],
       [btn("☑️ Синяя галочка (500 голды)", buyData(userId, "blue_check"))],
       [btn("💎 Алмаз (3,5)", buyData(userId, "diamond")), btn("🎒 Рюкзак (2,0)", buyData(userId, "backpack"))],
+      [btn("🎁 Малый подарок (590🌀)", buyData(userId, "small_gift")), btn("🎁 Большой подарок (3 000🌀)", buyData(userId, "big_gift"))],
+      [btn("📦 Таинственный бокс (8 000🌀)", buyData(userId, "mystery_box"))],
+      [btn("🧱 Железный ящик (1 500🌀)", buyData(userId, "iron_box")), btn("🥤 Короб напитков (2 500🌀)", buyData(userId, "drinks_box"))],
+      [btn("🍽️ Комплект еды (3 500🌀)", buyData(userId, "dimentor_food_set"))],
       [btn("🏅 Перки", pageData(userId, "perks"))],
       [btn("🎒 Инвентарь", pageData(userId, "inventory"))],
       [btn("📦 Архивные наборы и ящики", pageData(userId, "archive"))],
