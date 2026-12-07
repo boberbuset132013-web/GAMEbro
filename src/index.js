@@ -679,12 +679,13 @@ async function handleWork(message, user, env) {
   const subtotal = reward + perkBonus + medallionBonus + nextWorkBonus + flatWorkBonus;
   const chefBuffActive = Number(player?.chef_buff_until || 0) > nowSeconds;
   const chefBuffBonus = chefBuffActive ? Math.round(subtotal * 0.15) : 0;
-  // A work action can never credit more than the documented 300 points,
-  // even when multiple perks and temporary bonuses are active.
-  const uncappedReward = subtotal + chefBuffBonus;
-  const totalReward = Math.max(WORK_REWARD_MIN, Math.min(WORK_REWARD_MAX, Math.trunc(uncappedReward)));
-  const bonusExplanation = uncappedReward > WORK_REWARD_MAX
-    ? "\nℹ️ Сработал предел выплаты: максимум 300🌀 за одну работу." : "";
+  // The work action itself pays 100–300 points. Perks and active boosts
+  // are additional bonuses and must never be clipped by the base reward range.
+  const totalReward = Math.trunc(subtotal + chefBuffBonus);
+  const bonusTotal = totalReward - reward;
+  const bonusExplanation = bonusTotal > 0
+    ? "\n🎁 Бонусы от перков и усилений: +" + formatNumber(bonusTotal) + "🌀"
+    : "";
   await db.prepare(
     "UPDATE users SET balance = balance + ?, work_count = work_count + 1, " +
     "work_bonus_amount = CASE WHEN work_bonus_until = ? AND work_bonus_amount = ? AND work_bonus_until > ? THEN 0 ELSE work_bonus_amount END, " +
