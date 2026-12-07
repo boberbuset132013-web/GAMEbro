@@ -15,14 +15,14 @@ export function chatAICallbackData(userId, action) {
   if (!/^\d{1,20}$/.test(ownerId)) {
     throw new TypeError("A valid Telegram user ID is required for AI settings buttons.");
   }
-  if (!/^(toggle_on|toggle_off|models|mode|auto|back|model:\d{1,2})$/.test(normalizedAction)) {
+  if (!/^(toggle_on|toggle_off|models|mode|auto|back|proactive_on|proactive_off|persona|persona:[a-z_]+|model:\d{1,2})$/.test(normalizedAction)) {
     throw new TypeError("Unknown AI settings action.");
   }
   return "gai:" + ownerId + ":" + normalizedAction;
 }
 
 export function parseChatAICallback(data) {
-  const match = String(data || "").match(/^gai:(\d{1,20}):(toggle_on|toggle_off|models|mode|auto|back|model:\d{1,2})$/);
+  const match = String(data || "").match(/^gai:(\d{1,20}):(toggle_on|toggle_off|models|mode|auto|back|proactive_on|proactive_off|persona|persona:[a-z_]+|model:\d{1,2})$/);
   return match ? { ownerId: match[1], action: match[2] } : null;
 }
 
