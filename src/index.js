@@ -1526,7 +1526,8 @@ async function handleGroupAIMessage(message, env, rawText) {
       modelMode: settings.model_id,
       error: error?.message || "Unknown error",
     }));
-    const stateFallback = buildPlayerStateFallback(promptText, playerState);
+    const stateFallback = buildPlayerStateFallback(promptText, playerState) ||
+      (asksOwnGameState ? "Не удалось прочитать игровые данные из базы. Я не буду угадывать баланс, предметы или эффекты; попробуй повторить запрос позже." : null);
     await sendMessage(env.BOT_TOKEN, message.chat.id,
       senderTag + "\n" + escapeHtml(stateFallback || "ИИ временно не смог ответить: все доступные модели завершились ошибкой. Попробуй ещё раз позже."));
   }
