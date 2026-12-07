@@ -1721,7 +1721,7 @@ async function answerMenuCallback(token,callbackId,text="",alert=false) {
 
 async function handleHelp(message,env) {
   const text="🎮 <b>GAMEbro · КОМАНДЫ</b>\n━━━━━━━━━━━━━━━━\n\n"+
-    "💼 <code>работать</code> — 100–300 базовых очков, бонусы отдельно\n"+
+    "💼 <code>работать</code> — 100–300 очков с учётом всех бонусов\n"+
     "🎲 <code>кубы</code> — бесплатная игра в кости без ставки\n"+
     "🛒 <code>магазин</code> — открыть магазин\n"+
     "🎒 <code>инвентарь</code> — список предметов\n"+
