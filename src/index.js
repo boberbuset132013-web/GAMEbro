@@ -2,7 +2,7 @@ import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
 import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
-import { CHAT_AI_MODELS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, selectChatAIModels, buildGamebroSystemPrompt } from "./ai.js";
+import { CHAT_AI_MODELS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback } from "./ai.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 import { handleCubesMessage } from "./cubes.js";
 
@@ -470,8 +470,9 @@ async function handleUpdate(update, env) {
   const rawText = message.text.trim();
   const lowered = rawText.toLowerCase();
   const startCommand = lowered === "/start" || lowered.startsWith("/start ") || lowered.startsWith("/start@");
-  const descriptionText = lowered.startsWith("+описание ") ? rawText.slice(10).trim() : "";
-  const hasDescription = Boolean(descriptionText);
+  const descriptionMatch = rawText.match(/^(?:\+описание|описание|\/description(?:@\w+)?)(?:\s+([\s\S]+))?$/i);
+  const descriptionCommand = Boolean(descriptionMatch);
+  const descriptionText = String(descriptionMatch?.[1] || "").trim();
   const parts = rawText.split(/\s+/);
   const transferPrefix = parts[0]?.toLowerCase() === "передать" && parts[1]?.toLowerCase() === "очки";
   const transferAmount = /^\d+$/.test(parts[2] || "") ? Number(parts[2]) : null;
@@ -491,7 +492,7 @@ async function handleUpdate(update, env) {
      /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
       /^\/search(?:@\w+)?(?:\s|$)/i.test(rawText) ||
      Boolean(message.reply_to_message?.from?.is_bot));
-  if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix &&
+  if (!COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate &&
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed) return;
   await ensureSchema(env.shop_db);
@@ -544,8 +545,13 @@ async function handleUpdate(update, env) {
   if (await handleCubesMessage(message, env)) return;
   if (await handleStoreMessage(message, env)) return;
   if (await handleDuelMessage(message, env)) return;
-  if (hasDescription) {
-    await handleDescription(message, message.from, env, descriptionText);
+  if (descriptionCommand) {
+    if (!descriptionText) {
+      await sendMessage(env.BOT_TOKEN, message.chat.id,
+        "Использование: <code>описание текст</code> или <code>+описание текст</code> (до 200 символов).");
+    } else {
+      await handleDescription(message, message.from, env, descriptionText);
+    }
     return;
   }
   if (transferPrefix) {
@@ -732,32 +738,44 @@ async function handleProfile(message, user, env) {
     "SELECT COUNT(*) AS total FROM user_achievements WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
 
-  const role = "🎮 <b>Игрок</b>";
-  const equipped = row.equipped_item ? escapeHtml(row.equipped_item) : "—";
-  const description = row.description
-    ? escapeHtml(row.description)
-    : "Описание не задано";
+  const displayName = escapeHtml(row.display_name || user.first_name || "Игрок");
+  const username = user.username ? "@" + escapeHtml(user.username) : "username не указан";
+  const equipped = row.equipped_item ? escapeHtml(row.equipped_item) : "нет";
+  const description = row.description ? escapeHtml(row.description) : "Описание пока не добавлено";
+  const now = Math.floor(Date.now() / 1000);
+  const vipStatus = Number(row.vip_permanent || 0) === 1
+    ? "навсегда"
+    : Number(row.vip_until || 0) > now
+      ? "активен до " + new Date(Number(row.vip_until) * 1000).toLocaleDateString("ru-RU")
+      : "не активен";
   const profile =
-    "👤 <b>ТВОЙ ПРОФИЛЬ</b> 🎩\n\n" +
-    role + "\n" +
-    "💰 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>\n" +
-    "💠 Голд: <b>" + formatGold(row.gold) + "</b>\n" +
-    "🪙 Кусочки голды: <b>" + formatNumber(row.gold_bits) + "</b>\n" +
-    "👑 VIP: <b>" + (Number(row.vip_permanent || 0) === 1 ? "навсегда" : Number(row.vip_until || 0) > Math.floor(Date.now() / 1000) ? "активен" : "нет") + "</b>\n" +
-    "☑️ Синяя галочка: <b>" + (Number(row.blue_check || 0) === 1 ? "есть" : "нет") + "</b>\n" +
-    "🏅 Экипировано: " + equipped + "\n" +
-    "🧰 Работ: <b>" + formatNumber(row.work_count) + "</b> | Передач: <b>" + formatNumber(row.transfer_count) + "</b>\n" +
-    "🔥 Серия входов: <b>" + formatNumber(row.login_streak) + " дн.</b>\n" +
-    "🏆 Достижения: <b>" + formatNumber(achievementStats?.total || 0) + "/" + ACHIEVEMENTS.length + "</b>\n\n" +
-    "📝 <i>" + description + "</i>";
+    "👤 <b>ПРОФИЛЬ ИГРОКА</b>\n" +
+    "━━━━━━━━━━━━━━━━━━\n" +
+    "<b>" + displayName + "</b> · " + username + "\n\n" +
+    "💰 <b>ЭКОНОМИКА</b>\n" +
+    "Баланс: <b>" + formatNumber(row.balance) + " 🌀</b>\n" +
+    "Голд: <b>" + formatGold(row.gold) + "</b> · кусочки: <b>" + formatNumber(row.gold_bits) + "</b>\n\n" +
+    "✨ <b>СТАТУС</b>\n" +
+    "VIP: <b>" + vipStatus + "</b>\n" +
+    "Синяя галочка: <b>" + (Number(row.blue_check || 0) === 1 ? "есть" : "нет") + "</b>\n" +
+    "Экипированный перк: <b>" + equipped + "</b>\n\n" +
+    "📊 <b>СТАТИСТИКА</b>\n" +
+    "Работ: <b>" + formatNumber(row.work_count) + "</b> · передач: <b>" + formatNumber(row.transfer_count) + "</b>\n" +
+    "Серия входов: <b>" + formatNumber(row.login_streak) + " дн.</b>\n" +
+    "Достижения: <b>" + formatNumber(achievementStats?.total || 0) + "/" + ACHIEVEMENTS.length + "</b>\n\n" +
+    "📝 <b>ОПИСАНИЕ</b>\n<i>" + description + "</i>";
 
-  await sendOrEditMessage(env.BOT_TOKEN, message.chat.id, message.editMessageId, profile, mainMenuKeyboard(user.id));
+  await sendOrEditMessage(env.BOT_TOKEN, message.chat.id, message.editMessageId, profile);
 }
 
 async function handleDescription(message, user, env, rawDescription) {
-  const description = rawDescription.trim().replace(/\s+/g, " ").slice(0, 200);
+  const description = rawDescription.trim().replace(/\s+/g, " ");
   if (!description) {
-    await sendMessage(env.BOT_TOKEN, message.chat.id, "Использование: <code>+описание текст</code>");
+    await sendMessage(env.BOT_TOKEN, message.chat.id, "Использование: <code>описание текст</code> или <code>+описание текст</code>.");
+    return;
+  }
+  if (description.length > 200) {
+    await sendMessage(env.BOT_TOKEN, message.chat.id, "Описание слишком длинное. Максимум — 200 символов.");
     return;
   }
 
@@ -1451,6 +1469,8 @@ async function handleGroupAIMessage(message, env, rawText) {
     return;
   }
 
+  const asksOwnGameState = /(?:баланс|сколько.{0,25}(?:очк|денег|голд)|инвентар|мои предмет|предметы|какие.{0,20}(?:эффект|перки)|мои эффект|активн.{0,15}эффект|что.{0,15}активирова|какой.{0,15}перк)/i.test(promptText);
+  let playerState = "";
   try {
     const history = await getChatAIMemory(env.shop_db, message.chat.id, message.from.id);
     const webSearch = shouldSearchWeb(rawText, promptText)
@@ -1462,10 +1482,13 @@ async function handleGroupAIMessage(message, env, rawText) {
         escapeHtml(webSearch.error || "Попробуй повторить запрос позже."));
       return;
     }
-    const asksOwnGameState = /(?:баланс|сколько.{0,25}(?:очк|денег|голд)|инвентар|мои предмет|какие.{0,20}(?:эффект|перки)|мои эффект|активн.{0,15}эффект|что.{0,15}активирова|какой.{0,15}перк)/i.test(promptText);
-    const playerState = asksOwnGameState
-      ? await getPlayerAIContext(env.shop_db, message.from.id)
-      : "";
+    if (asksOwnGameState) {
+      try {
+        playerState = await getPlayerAIContext(env.shop_db, message.from.id);
+      } catch (contextError) {
+        console.error("GAMEbro player context failed:", contextError?.message || "Unknown error");
+      }
+    }
     const generated = await runChatAIWithProgress(env, message, senderTag, models, history, promptText, {
       displayName: [message.from?.first_name, message.from?.last_name].filter(Boolean).join(" "),
       username: message.from?.username,
@@ -1494,8 +1517,9 @@ async function handleGroupAIMessage(message, env, rawText) {
       modelMode: settings.model_id,
       error: error?.message || "Unknown error",
     }));
+    const stateFallback = buildPlayerStateFallback(promptText, playerState);
     await sendMessage(env.BOT_TOKEN, message.chat.id,
-      senderTag + "\nИИ не смог ответить: все доступные попытки завершились ошибкой. Попробуй позже; подробности записаны в журнал Worker.");
+      senderTag + "\n" + escapeHtml(stateFallback || "ИИ временно не смог ответить: все доступные модели завершились ошибкой. Попробуй ещё раз позже."));
   }
 }
 
