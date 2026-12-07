@@ -4,13 +4,14 @@ import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMes
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
 import { CHAT_AI_MODELS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, selectChatAIModels, buildGamebroSystemPrompt } from "./ai.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
+import { handleCubesMessage } from "./cubes.js";
 
 const BOT_VERSION = "1.0.0";
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
 let cachedBotUsername = "";
 const WORK_COOLDOWN_MS = 30 * 60 * 1000;
-const WORK_REWARD_MIN = 300;
-const WORK_REWARD_MAX = 400;
+const WORK_REWARD_MIN = 100;
+const WORK_REWARD_MAX = 300;
 const PROMO_SESSION_SECONDS = 5 * 60;
 const DAILY_PROMO_HOUR = 9;
 const schemaInitialization = new WeakMap();
@@ -44,6 +45,7 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
   { command: "menu", description: "Главное меню" },
   { command: "profile", description: "Мой профиль" },
   { command: "work", description: "Получить игровые очки" },
+  { command: "cubes", description: "Бесплатная игра в кости" },
   { command: "top", description: "Топ игроков" },
   { command: "achievements", description: "Достижения" },
   { command: "creators", description: "Создатели GAMEbro" },
@@ -56,7 +58,7 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
 
 const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
-  "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота",
+  "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота", "кубы", "кубики", "cubes",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
   "создатели", "создатель", "creators", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
@@ -537,6 +539,7 @@ async function handleUpdate(update, env) {
   }
   if (await handlePromoSessionInput(message, message.from, env)) return;
 
+  if (await handleCubesMessage(message, env)) return;
   if (await handleStoreMessage(message, env)) return;
   if (await handleDuelMessage(message, env)) return;
   if (hasDescription) {
@@ -1232,11 +1235,25 @@ async function signGroupPayload(idPart,env,actionCode="") {
 
 async function handleMainMenu(message,user,env) {
   const creatorLink = '<a href="https://t.me/' + CREATOR_USERNAME + '">@' + CREATOR_USERNAME + "</a>";
-  const text = "👤 " + creatorLink + "\n" +
-    "📋 <b>ГЛАВНОЕ МЕНЮ</b>\n\n" +
-    "Выбери, куда направишься.\n\n" +
-    "⏰ <b>До обновления 7.5 (C):</b> 🎉 Уже вышло!";
+  const text = "🎮 <b>GAMEbro</b>  ·  <b>ИГРОВОЙ ЦЕНТР</b>\n" +
+    "━━━━━━━━━━━━━━━━━━━━\n" +
+    "👑 Создатель: " + creatorLink + "\n\n" +
+    "Выбери нужный раздел. Все кнопки меню доступны только тому, кто его открыл.";
   await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,text,mainMenuKeyboard(user.id));
+}
+
+async function showGamesMenu(message,user,env) {
+  const id = String(user.id);
+  const keyboard = { reply_markup:{ inline_keyboard:[
+    [{ text:"🎲 Кубы",callback_data:"gm:"+id+":cubes" }],
+    [{ text:"⚔️ Дуэли",callback_data:"gm:"+id+":duels" }],
+    [{ text:"⬅️ Главное меню",callback_data:"gm:"+id+":home" }],
+  ] } };
+  await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,
+    "🎮 <b>ИГРЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n\n" +
+    "🎲 <b>Кубы</b> — бесплатный бросок трёх костей. За победу начисляются очки; проигрыш не списывает баланс.\n\n" +
+    "⚔️ <b>Дуэли</b> — игра с ботом или вызов игрока.",
+    keyboard);
 }
 
 async function dispatchCallbackQuery(query, env) {
@@ -1502,7 +1519,11 @@ async function runChatAIWithProgress(env, message, senderTag, models, history, p
       try {
         const result = await env.AI.run(model.id, {
           messages: [
-            { role: "system", content: buildGamebroSystemPrompt(model) },
+            { role: "system", content: buildGamebroSystemPrompt(model, {
+              username: message.from?.username,
+              telegramId: message.from?.id,
+              creatorTelegramId: env.CREATOR_TELEGRAM_ID,
+            }) },
             ...history,
             { role: "user", content: promptText.slice(0, 3000) },
           ],
@@ -1631,6 +1652,13 @@ async function handleMenuCallback(query,env) {
       case "daily_promos":
         await handleDailyPromoList(fakeMessage, env);
         break;
+      case "games":
+        await showGamesMenu(fakeMessage,query.from,env);
+        break;
+      case "cubes":
+        fakeMessage.text = "кубы";
+        await handleCubesMessage(fakeMessage,env);
+        break;
       case "duels":
         await showDuelMenu(fakeMessage,query.from,env);
         break;
@@ -1696,8 +1724,9 @@ async function answerMenuCallback(token,callbackId,text="",alert=false) {
 }
 
 async function handleHelp(message,env) {
-  const text="🎮 <b>КОМАНДЫ GAMEbro 1.0.0</b>\n\n"+
-    "💼 <code>работать</code> — награда и бонусы\n"+
+  const text="🎮 <b>GAMEbro · КОМАНДЫ</b>\n━━━━━━━━━━━━━━━━\n\n"+
+    "💼 <code>работать</code> — 100–300 базовых очков, бонусы отдельно\n"+
+    "🎲 <code>кубы</code> — бесплатная игра в кости без ставки\n"+
     "🛒 <code>магазин</code> — открыть магазин\n"+
     "🎒 <code>инвентарь</code> — список предметов\n"+
     "🧩 <code>использовать предмет N</code> — применить предмет\n"+
