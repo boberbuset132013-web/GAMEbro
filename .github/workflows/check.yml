@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/gamebro-ai-menu-ownership-sender-2026-12-07
 
 jobs:
   check:
