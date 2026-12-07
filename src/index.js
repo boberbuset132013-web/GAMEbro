@@ -1542,7 +1542,7 @@ async function searchDuckDuckGo(query) {
   if (!response.ok) throw new Error("DuckDuckGo HTTP " + response.status);
   const html = await response.text();
   const results = [];
-  const pattern = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>/gi;
+  const pattern = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
   let match;
   while ((match = pattern.exec(html)) && results.length < 5) {
     let url = decodeSearchHtml(match[1]);
@@ -1552,10 +1552,10 @@ async function searchDuckDuckGo(query) {
       const redirect = parsed.searchParams.get("uddg");
       if (redirect) url = redirect;
     } catch {}
-    if (!/^https?:\\/\\//i.test(url)) continue;
+    if (!/^https?:\/\//i.test(url)) continue;
     const title = decodeSearchHtml(match[2].replace(/<[^>]*>/g, " ")).slice(0, 180);
     const after = html.slice(pattern.lastIndex, pattern.lastIndex + 1200);
-    const snippetMatch = after.match(/class="result__snippet"[^>]*>([\\s\\S]*?)<\\/[^>]+>/i);
+    const snippetMatch = after.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/[^>]+>/i);
     const description = snippetMatch
       ? decodeSearchHtml(snippetMatch[1].replace(/<[^>]*>/g, " ")).slice(0, 700)
       : "";
@@ -1569,8 +1569,8 @@ function decodeSearchHtml(value) {
     .replace(/&amp;/g, "&").replace(/&quot;/g, '"')
     .replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">").replace(/&nbsp;/g, " ")
-    .replace(/&#(\\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-    .replace(/\\s+/g, " ").trim();
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/\s+/g, " ").trim();
 }
 
 function formatWebSearchResults(items) {
