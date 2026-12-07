@@ -48,7 +48,8 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
   { command: "menu", description: "Главное меню" },
   { command: "profile", description: "Мой профиль" },
   { command: "work", description: "Получить игровые очки" },
-  { command: "cubes", description: "Бесплатная игра в кости" },
+  { command: "cubes", description: "Кубы со ставкой 50 очков" },
+  { command: "roulette", description: "Рулетка со ставкой 50 очков" },
   { command: "fish", description: "Рыбалка и ящики" },
   { command: "mines", description: "Сапёр 9×9" },
   { command: "top", description: "Топ игроков" },
@@ -525,7 +526,7 @@ async function handleUpdate(update, env) {
     !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !isRouletteMessage(rawText) && !promoInputCandidate &&
     !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed;
   if (!COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
-      !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !promoInputCandidate &&
+      !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !isRouletteMessage(rawText) && !promoInputCandidate &&
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed && !proactiveCandidate) return;
   await ensureSchema(env.shop_db);
   if (proactiveCandidate) {
