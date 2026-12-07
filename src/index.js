@@ -1,5 +1,5 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
-import { ensureStoreSchema, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
+import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
 import { CHAT_AI_MODELS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, selectChatAIModels, buildGamebroSystemPrompt } from "./ai.js";
@@ -1462,9 +1462,14 @@ async function handleGroupAIMessage(message, env, rawText) {
         escapeHtml(webSearch.error || "Попробуй повторить запрос позже."));
       return;
     }
+    const asksOwnGameState = /(?:баланс|сколько.{0,25}(?:очк|денег|голд)|инвентар|мои предмет|какие.{0,20}(?:эффект|перки)|мои эффект|активн.{0,15}эффект|что.{0,15}активирова|какой.{0,15}перк)/i.test(promptText);
+    const playerState = asksOwnGameState
+      ? await getPlayerAIContext(env.shop_db, message.from.id)
+      : "";
     const generated = await runChatAIWithProgress(env, message, senderTag, models, history, promptText, {
       displayName: [message.from?.first_name, message.from?.last_name].filter(Boolean).join(" "),
       username: message.from?.username,
+      playerState,
       webResults: webSearch?.items || [],
     });
     const answer = generated.answer;
@@ -1629,6 +1634,7 @@ async function runChatAIWithProgress(env, message, senderTag, models, history, p
               displayName: context.displayName,
               telegramId: message.from?.id,
               creatorTelegramId: env.CREATOR_TELEGRAM_ID,
+              playerState: context.playerState,
             }) },
             ...history,
             ...(context.webResults?.length ? [{ role: "system", content: "Свежие результаты веб-поиска. Используй только сведения из них, когда отвечаешь о текущих фактах; в конце ответа перечисли ссылки на подходящие источники.\n" + formatWebSearchResults(context.webResults) }] : []),
