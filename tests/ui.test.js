@@ -77,3 +77,12 @@ test("AI settings callbacks are bound to the user who opened the menu", () => {
   assert.throws(() => chatAICallbackData("bad-id", "mode"), TypeError);
   assert.throws(() => chatAICallbackData(123, "delete_all"), TypeError);
 });
+
+test("AI settings support the automatic model selector", () => {
+  const automatic = chatAICallbackData("123456789", "auto");
+  assert.equal(automatic, "gai:123456789:auto");
+  assert.deepEqual(parseChatAICallback(automatic), {
+    ownerId: "123456789",
+    action: "auto",
+  });
+});
