@@ -345,6 +345,7 @@ async function sendText(env,chatId,text,keyboard=null,messageId=null) {
       return null;
     }
   }
+  if(keyboard) payload.reply_markup={inline_keyboard:keyboard};
   return await telegram(env.BOT_TOKEN,"sendMessage",payload);
 }
 async function answerCallback(env,query,text="",alert=false) {
@@ -375,7 +376,7 @@ function menuKeyboard(owner,state) {
     [fishButton("🗺️ Локации",owner,"locations"),fishButton("🪱 Приманка",owner,"bait")],
   ];
   if(state.pendingItems.length) rows.push([fishButton("📥 Забрать предметы ("+state.pendingItems.length+")",owner,"claim")]);
-  rows.push([fishButton("⬅️ Игры",owner,"games")]);
+  rows.push([fishButton("⬅️ Главное меню",owner,"games")]);
   return rows;
 }
 async function applyLakeRefill(state,locId,now) {
@@ -659,6 +660,7 @@ function spotKeyboard(owner,castId) {
 }
 async function chooseSpot(env,query,userId,castId,spot) {
   const chatId=query.message.chat.id,messageId=query.message.message_id;
+  await answerCallback(env,query,"Выбираю место заброса…");
   const player=await ensurePlayer(env.shop_db,userId),state=player.state,now=Math.floor(Date.now()/1000);
   const cast=state.cast;
   if(!cast||cast.id!==castId||cast.phase!=="choose_spot") return await sendText(env,chatId,"Этот заброс уже завершён.",null,messageId);
@@ -709,7 +711,10 @@ async function hookFish(env,query,userId,castId,awardAchievement) {
   const chatId=query.message.chat.id,messageId=query.message.message_id;
   const player=await ensurePlayer(env.shop_db,userId),state=player.state,now=Math.floor(Date.now()/1000);
   const cast=state.cast;
-  if(!cast||cast.id!==castId||cast.phase!=="waiting") return await sendText(env,chatId,"Поклёвка не найдена или уже завершена.",null,messageId);
+  if(!cast||cast.id!==castId||cast.phase!=="waiting") {
+    await answerCallback(env,query,"Поклёвка не найдена или уже завершена.",true);
+    return await sendText(env,chatId,"Поклёвка не найдена или уже завершена.",null,messageId);
+  }
   if(now<cast.biteAt) return await answerCallback(env,query,"Ещё рано. До поклёвки примерно "+formatWait(cast.biteAt-now)+".",true);
   if(now>cast.biteUntil) {
     state.cast=null;state.cooldownUntil=now+CAST_COOLDOWN_SECONDS;
@@ -868,7 +873,7 @@ async function handleFishingInventoryItem(db,userId,slot,itemId) {
         .bind(JSON.stringify(state),now,String(userId),player.revision));
       for(let index=0;index<granted.length;index+=1) {
         statements.push(db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE changes()>0")
-          .bind(String(userId),free[index],granted[index],null));
+          .bind(String(userId),free[index],granted[index]));
       }
       resultText="🎁 <b>"+escapeHtml(box.name)+" открыт!</b>\n\nПолучены предметы:\n"+
         granted.map((id,index)=>BOX_ITEMS[id][0]+" "+escapeHtml(BOX_ITEMS[id][1])+" → слот "+free[index]).join("\n");
@@ -903,7 +908,7 @@ export async function getFishingProfileStats(db,userId) {
   const state=player.state;
   applyBaitAutorefill(state,Math.floor(Date.now()/1000));
   return {
-    rod:state.rod,rodName:RODS[state.rod].name,baitLevel:state.baitLevel,
+    rod:state.rod,rodName:RODS[state.rod].name,baitLevel:state.baitLevel,locName:FISH_LOCATIONS[state.loc].name,
     baitCount:state.baitCount,baitCapacity:state.baitCapacity,baitMax:maxBait(state),
     slots:state.slots,loc:state.loc,fishCount:Object.values(player.pond).reduce((sum,value)=>sum+Number(value||0),0),
     fishKinds:Object.keys(player.pond).filter((name)=>Number(player.pond[name])>0).length,
