@@ -5,6 +5,8 @@ import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, pars
 import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState } from "./ai.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 import { handleCubesMessage } from "./cubes.js";
+import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats } from "./fishing.js";
+import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessage, expireMinesweeperGames } from "./minesweeper.js";
 
 const BOT_VERSION = "1.0.0";
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
@@ -46,6 +48,8 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
   { command: "profile", description: "Мой профиль" },
   { command: "work", description: "Получить игровые очки" },
   { command: "cubes", description: "Бесплатная игра в кости" },
+  { command: "fish", description: "Рыбалка и ящики" },
+  { command: "mines", description: "Сапёр 9×9" },
   { command: "top", description: "Топ игроков" },
   { command: "achievements", description: "Достижения" },
   { command: "creators", description: "Создатели GAMEbro" },
@@ -61,6 +65,8 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
 const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
   "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота", "кубы", "кубики", "cubes",
+  "рыбалка", "рыбачить", "порыбачить", "улов", "мой улов", "продать улов", "продать рыбу", "ящики", "мои ящики",
+  "сапёр", "сапер", "mines", "minesweeper",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
   "создатели", "создатель", "creators", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
@@ -71,6 +77,7 @@ const COMMANDS = [
 export default {
   async scheduled(event, env) {
     await expireDuelSessions(env);
+    if (env.shop_db && env.BOT_TOKEN) await expireMinesweeperGames(env);
     if (env.shop_db && env.BOT_TOKEN) {
       try {
         await ensureSchema(env.shop_db);
@@ -517,7 +524,7 @@ async function handleUpdate(update, env) {
     !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate &&
     !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed;
   if (!COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
-      !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate &&
+      !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !promoInputCandidate &&
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed && !proactiveCandidate) return;
   await ensureSchema(env.shop_db);
   if (proactiveCandidate) {
@@ -553,6 +560,8 @@ async function handleUpdate(update, env) {
     return;
   }
   if (aiAddressed) {
+    const daily = await trackDailyLogin(env.shop_db, message.from.id);
+    await checkDailyAchievements(env.shop_db, message.from.id, Number(daily?.login_streak || 0), message.chat.id, env);
     await handleGroupAIMessage(message, env, rawText);
     return;
   }
@@ -570,6 +579,12 @@ async function handleUpdate(update, env) {
   }
   if (await handlePromoSessionInput(message, message.from, env)) return;
 
+  if (isFishingMessage(rawText)) {
+    await ensureStoreSchema(env.shop_db);
+    await handleFishingMessage(message, env, awardAchievement);
+    return;
+  }
+  if (await handleMinesweeperMessage(message, env)) return;
   if (await handleCubesMessage(message, env)) return;
   if (await handleStoreMessage(message, env)) return;
   if (await handleDuelMessage(message, env)) return;
@@ -762,9 +777,11 @@ async function handleProfile(message, user, env) {
     .first();
 
   if (!row) throw new Error("Player profile was not found.");
-  const achievementStats = await env.shop_db.prepare(
-    "SELECT COUNT(*) AS total FROM user_achievements WHERE telegram_id = ?",
-  ).bind(String(user.id)).first();
+  const [achievementStats, fishingStats] = await Promise.all([
+    env.shop_db.prepare("SELECT COUNT(*) AS total FROM user_achievements WHERE telegram_id = ?")
+      .bind(String(user.id)).first(),
+    getFishingProfileStats(env.shop_db, String(user.id)),
+  ]);
 
   const displayName = escapeHtml(row.display_name || user.first_name || "Игрок");
   const username = user.username ? "@" + escapeHtml(user.username) : "username не указан";
@@ -797,8 +814,9 @@ async function handleProfile(message, user, env) {
     "Экипированный перк: <b>" + equipped + "</b>\n\n" +
     "📊 <b>СТАТИСТИКА</b>\n" +
     "Работ: <b>" + formatNumber(row.work_count) + "</b> · передач: <b>" + formatNumber(row.transfer_count) + "</b>\n" +
-    "Серия входов: <b>" + formatNumber(row.login_streak) + " дн.</b>\n" +
-    "Достижения: <b>" + formatNumber(achievementStats?.total || 0) + "/" + ACHIEVEMENTS.length + "</b>\n\n" +
+    "🔥 Серия: <b>" + formatNumber(row.login_streak) + " дн.</b>\n" +
+    "🏆 Достижения: <b>" + formatNumber(achievementStats?.total || 0) + " из " + ACHIEVEMENTS.length + "</b>\n" +
+    "🎣 Рыбалка: <b>" + escapeHtml(fishingStats.rodName) + "</b> · рыб: <b>" + formatNumber(fishingStats.fishCount) + "</b> · видов: <b>" + fishingStats.fishKinds + "</b>\n\n" +
     "📝 <b>ОПИСАНИЕ</b>\n<i>" + description + "</i>";
 
   await sendOrEditMessage(env.BOT_TOKEN, message.chat.id, message.editMessageId, profile, { reply_markup: { inline_keyboard: [] } });
@@ -1295,12 +1313,16 @@ async function showGamesMenu(message,user,env) {
   const id = String(user.id);
   const keyboard = { reply_markup:{ inline_keyboard:[
     [{ text:"🎲 Кубы",callback_data:"gm:"+id+":cubes" }],
+    [{ text:"🎣 Рыбалка и ящики",callback_data:"gm:"+id+":fishing" }],
+    [{ text:"💣 Сапёр 9×9",callback_data:"gm:"+id+":mines" }],
     [{ text:"⚔️ Дуэли",callback_data:"gm:"+id+":duels" }],
     [{ text:"⬅️ Главное меню",callback_data:"gm:"+id+":home" }],
   ] } };
   await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,
     "🎮 <b>ИГРЫ GAMEbro</b>\n━━━━━━━━━━━━━━━━\n\n" +
-    "🎲 <b>Кубы</b> — три анимированные кости. Бесплатный бросок; победа приносит 300–400 очков, проигрыш не списывает баланс.\n\n" +
+    "🎲 <b>Кубы</b> — бесплатный бросок без ставки.\n\n" +
+    "🎣 <b>Рыбалка</b> — ловля рыбы, улучшения и ящики за улов.\n\n" +
+    "💣 <b>Сапёр</b> — бесплатное поле 9×9. За победу начисляется 1 000 очков.\n\n" +
     "⚔️ <b>Дуэли</b> — игра с ботом или вызов игрока.",
     keyboard);
 }
@@ -1318,7 +1340,12 @@ async function dispatchCallbackQuery(query, env) {
     rawData: rawData.slice(0, 64),
     normalizedData: String(normalizedQuery.data || "").slice(0, 64),
   }));
-  const handlers = [handleChatAICallback, handleMenuCallback, handleDuelCallback, handleStoreCallback];
+  const handlers = [
+    handleChatAICallback,
+    (query, env) => handleFishingCallback(query, env, awardAchievement),
+    handleMinesweeperCallback,
+    handleMenuCallback, handleDuelCallback, handleStoreCallback,
+  ];
   try {
     for (const handler of handlers) {
       if (await handler(normalizedQuery, env)) return;
@@ -1948,6 +1975,15 @@ async function handleMenuCallback(query,env) {
       case "cubes":
         fakeMessage.text = "кубы";
         await handleCubesMessage(fakeMessage,env);
+        break;
+      case "fishing":
+        await ensureStoreSchema(env.shop_db);
+        fakeMessage.text = "рыбалка";
+        await handleFishingMessage(fakeMessage,env,awardAchievement);
+        break;
+      case "mines":
+        fakeMessage.text = "сапёр";
+        await handleMinesweeperMessage(fakeMessage,env);
         break;
       case "duels":
         await showDuelMenu(fakeMessage,query.from,env);
