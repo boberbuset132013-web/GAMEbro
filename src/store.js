@@ -404,7 +404,7 @@ async function buyProduct(db, userId, sku) {
     } catch {
       return { ok: false, message: "Покупка не прошла. Баланс не списан.", page: product.perk ? "perks" : "shop" };
     }
-    return { ok: true, message: "Куплено: " + itemLabel(sku) + " → слот " + slot + ".", page: product.perk ? "perks" : "limits" };
+    return { ok: true, message: "Куплено: " + itemLabel(sku) + " → слот " + slot + ".", page: product.perk ? "perks" : "shop" };
   }
 
   let sql = "UPDATE users SET gold_bits = gold_bits - ?, gold = MAX(0, (gold_bits - ?) / 10.0)";
