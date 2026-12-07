@@ -7,11 +7,11 @@ on:
       - fix/gamebro-ai-menu-ownership-sender-2026-12-07
       - fix/gamebro-ai-personas-16-models-progress-2026-12-07
       - fix/gamebro-ai-forget-memory-2026-12-07
+      - fix/gamebro-ai-personas-16-models-progress-2026-12-07
   pull_request:
     branches:
       - main
       - fix/gamebro-ai-menu-ownership-sender-2026-12-07
-      - fix/gamebro-ai-personas-16-models-progress-2026-12-07
 
 jobs:
   check:
