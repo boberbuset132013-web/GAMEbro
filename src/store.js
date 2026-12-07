@@ -446,7 +446,7 @@ async function buyLegacyBox(db, userId, sku) {
   if (!slot) return { ok:false, message:"Инвентарь полон. Освободи слот перед покупкой.", page:"inventory" };
   try {
     const results = await db.batch([
-      db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE telegram_id=? AND balance>=?)".replace("?,?,?,?","?,?,?"))
+      db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE telegram_id=? AND balance>=?)")
         .bind(userId,slot,product.itemId,userId,price),
       db.prepare("UPDATE users SET balance = balance - ? WHERE telegram_id = ? AND balance >= ? AND changes() > 0")
         .bind(price,userId,price),
@@ -509,7 +509,14 @@ async function openLegacyBox(env,userId,slot,itemId) {
       if(!Number(results[1]?.meta?.changes||0))return {ok:false,message:"Набор уже открыт или не найден."};
       return {ok:true,message:"🎉 В наборе было "+formatNumber(roll.points)+"🌀. Награда зачислена."};
     }
-    const free=await listFreeSlots(db,userId,0),needed=roll.items.length;
+    const needed=roll.items.length;
+    if (needed === 1) {
+      const rewardItem=roll.items[0],uses=rewardItem==="pills_jar"?5:null;
+      const result=await db.prepare("UPDATE inventory SET item_id=?,uses_left=?,expires_at=NULL WHERE telegram_id=? AND slot=? AND item_id=?").bind(rewardItem,uses,userId,slot,itemId).run();
+      if(!Number(result.meta?.changes||0))return {ok:false,message:"Набор уже открыт или не найден."};
+      return {ok:true,message:"🎉 Набор открыт!\\n"+itemLabel(rewardItem)};
+    }
+    const free=await listFreeSlots(db,userId,0);
     if(free.length<needed)return {ok:false,message:"Для открытия нужно "+needed+" свободных слота. Освободи место и попробуй снова."};
     const statements=[];
     for(let i=0;i<roll.items.length;i++){
