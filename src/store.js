@@ -147,7 +147,7 @@ async function initializeStoreSchema(db) {
 export function isStoreMessage(text) {
   const value = String(text || "").trim().toLowerCase();
   return value === "магазин" || value === "/shop" || value === "инвентарь" ||
-    value === "снять перк" || value === "снять" ||
+    value === "снять перк" || value === "снять" || value === "отмена" ||
     /^использовать предмет(?:\s+\d+)?$/.test(value) || /^\d+\s+\d+$/.test(value);
 }
 
@@ -159,6 +159,17 @@ export async function handleStoreMessage(message, env) {
   await ensureStoreSchema(env.shop_db);
   const userId = String(message.from.id);
   await ensureStoreUser(env.shop_db, message.from);
+
+  if (normalized === "отмена") {
+    const key = "mirror_pending_" + userId;
+    const pending = await env.shop_db.prepare("SELECT 1 AS yes FROM app_state WHERE key = ?").bind(key).first();
+    if (pending) {
+      await env.shop_db.prepare("DELETE FROM app_state WHERE key = ?").bind(key).run();
+      await sendTelegram(env.BOT_TOKEN,"sendMessage",{chat_id:message.chat.id,text:"Зеркальная сущность исчезла."});
+      return true;
+    }
+    return false;
+  }
 
   const mirrorSlots = normalized.match(/^(\d+)\s+(\d+)$/);
   if (mirrorSlots) {
@@ -708,8 +719,8 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,labels[item]);
   }
   if (item === "dimentor_burger" || item === "dimentor_sandwich" || item === "dimentor_lunch" || item === "dimentor_coffee" || item === "dimentor_chocolate" || item === "dimentor_tea") {
-    if(item==="dimentor_sandwich" && !await hasOwnedPerk(db,userId,"chef_hat"))
-      return await replyUseError(env,chatId,fromButton,"Бонус сэндвича связан со старой системой промо-шансов, которой в GAMEbro пока нет. Предмет сохранён.");
+    if(item==="dimentor_sandwich" && (!await hasOwnedPerk(db,userId,"chef_hat") || String(user.equipped_item||"")!=="chef_hat"))
+      return await replyUseError(env,chatId,fromButton,"Эффект сэндвича требует экипированного перка «Повар». Без него предмет сохранён.");
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     let message="";
     if(item==="dimentor_burger"){await db.prepare("UPDATE users SET balance=balance+500 WHERE telegram_id=?").bind(userId).run();await setNextWorkBonus(db,userId,300,20*60);message="🍔 +500🌀 и +300🌀 к следующей работе на 20 минут.";}
