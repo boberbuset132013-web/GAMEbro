@@ -291,6 +291,10 @@ function formatWait(seconds) {
   if(m) return m+" мин "+s+" сек";
   return s+" сек";
 }
+function clampInt(value,min,max,fallback) {
+  const parsed=Number(value);
+  return Number.isFinite(parsed)?Math.min(max,Math.max(min,Math.trunc(parsed))):fallback;
+}
 function randomInt(min,max,random=Math.random) { return Math.floor(random()*(max-min+1))+min; }
 function randomId() { return Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4); }
 function boostValue(state,effect,now=Math.floor(Date.now()/1000)) {
