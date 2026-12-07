@@ -326,7 +326,7 @@ async function handleActionCallback(query, env) {
   const nextRevision = revision + 1;
   const nextTurnId = nextPlayer === "p1" ? String(session.p1_id) : String(session.p2_id);
   const nextTurnName = nextPlayer === "p1" ? session.p1_name : session.p2_name;
-  resultText += "\\n🎯 Следующий ход: <b>" + escapeHtml(nextTurnName) + "</b>.";
+  if (!winner) resultText += "\n🎯 Следующий ход: <b>" + escapeHtml(nextTurnName) + "</b>.";
   const nextExpiry = now + DUEL_TTL_SECONDS;
   if (winner) {
     await finishGame(env, session, state, winner, resultText, revision);
