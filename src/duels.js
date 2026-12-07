@@ -166,7 +166,7 @@ async function handleInviteCallback(query, env) {
     return;
   }
   if (String(query.from.id) !== String(invite.to_id)) {
-    await answerCallback(env.BOT_TOKEN, query.id, "Принять или отклонить вызов может только приглашённый игрок.", true);
+    await answerCallback(env.BOT_TOKEN, query.id, "Это не твое", true);
     return;
   }
 
@@ -207,9 +207,16 @@ async function handleInviteCallback(query, env) {
   const gameId = crypto.randomUUID();
   const initial = newState();
   const groupChatId = String(invite.chat_id);
+  // Randomly choose which participant is p1; turns then alternate p1/p2.
+  const firstIsInviter = Math.random() < 0.5;
+  const p1Id = String(firstIsInviter ? invite.from_id : invite.to_id);
+  const p2Id = String(firstIsInviter ? invite.to_id : invite.from_id);
+  const p1Name = firstIsInviter ? invite.from_name : invite.to_name;
+  const p2Name = firstIsInviter ? invite.to_name : invite.from_name;
   const board = await sendTelegram(env.BOT_TOKEN, "sendMessage", {
     chat_id: groupChatId,
-    text: duelBoard(invite.from_name, invite.to_name, initial, "Дуэль началась. Ход первого игрока."),
+    text: duelBoard(p1Name, p2Name, initial,
+      "🎯 <b>Первым ходит: " + escapeHtml(p1Name) + "</b>. Затем ходят по очереди."),
     parse_mode: "HTML",
   });
 
@@ -218,15 +225,15 @@ async function handleInviteCallback(query, env) {
     "revision, status, is_private, group_message_id, expires_at, created_at) " +
     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'active', 0, ?, ?, ?)",
   ).bind(
-    gameId, groupChatId, String(invite.from_id), String(invite.to_id),
-    invite.from_name, invite.to_name, JSON.stringify(initial), String(invite.from_id),
+    gameId, groupChatId, p1Id, p2Id,
+    p1Name, p2Name, JSON.stringify(initial), p1Id,
     board.message_id, now + DUEL_TTL_SECONDS, now,
   ).run();
 
   await env.shop_db.prepare("UPDATE duel_invites SET status = 'accepted' WHERE invite_id = ?").bind(inviteId).run();
 
   try {
-    await promptTurn(env, gameId, String(invite.from_id), initial, 1, invite.from_name, invite.to_name, false);
+    await promptTurn(env, gameId, p1Id, initial, 1, p1Name, p2Name, false);
     await sendTelegram(env.BOT_TOKEN, "sendMessage", {
       chat_id: String(invite.to_id),
       text: "Вызов принят. Когда наступит твой ход, здесь появятся кнопки управления.",
@@ -282,7 +289,7 @@ async function handleActionCallback(query, env) {
     return;
   }
   if (String(query.from.id) !== String(session.turn_user_id)) {
-    await answerCallback(env.BOT_TOKEN, query.id, "Сейчас ход другого игрока.", true);
+    await answerCallback(env.BOT_TOKEN, query.id, "Это не твое", true);
     return;
   }
 
@@ -318,6 +325,8 @@ async function handleActionCallback(query, env) {
 
   const nextRevision = revision + 1;
   const nextTurnId = nextPlayer === "p1" ? String(session.p1_id) : String(session.p2_id);
+  const nextTurnName = nextPlayer === "p1" ? session.p1_name : session.p2_name;
+  if (!winner) resultText += "\n🎯 Следующий ход: <b>" + escapeHtml(nextTurnName) + "</b>.";
   const nextExpiry = now + DUEL_TTL_SECONDS;
   if (winner) {
     await finishGame(env, session, state, winner, resultText, revision);

@@ -7,6 +7,23 @@ export const MAIN_MENU_ACTIONS = Object.freeze([
   Object.freeze(["❔ Помощь", "help"]),
 ]);
 
+export function chatAICallbackData(userId, action) {
+  const ownerId = String(userId);
+  const normalizedAction = String(action || "");
+  if (!/^\d{1,20}$/.test(ownerId)) {
+    throw new TypeError("A valid Telegram user ID is required for AI settings buttons.");
+  }
+  if (!/^(toggle_on|toggle_off|models|mode|auto|back|model:\d{1,2})$/.test(normalizedAction)) {
+    throw new TypeError("Unknown AI settings action.");
+  }
+  return "gai:" + ownerId + ":" + normalizedAction;
+}
+
+export function parseChatAICallback(data) {
+  const match = String(data || "").match(/^gai:(\d{1,20}):(toggle_on|toggle_off|models|mode|auto|back|model:\d{1,2})$/);
+  return match ? { ownerId: match[1], action: match[2] } : null;
+}
+
 export function mainMenuKeyboard(userId) {
   const ownerId = String(userId);
   if (!/^\d{1,20}$/.test(ownerId)) {
@@ -32,7 +49,7 @@ export function normalizeLegacyCallbackData(data) {
     const actions = {
       back: "gm:" + owner + ":home",
       shop: "gb:page:" + owner + ":shop",
-      limits: "gb:page:" + owner + ":limits",
+      limits: "gb:page:" + owner + ":shop",
       perks: "gb:page:" + owner + ":perks",
       ach: "gm:" + owner + ":achievements",
       updates: "gm:" + owner + ":help",
@@ -44,7 +61,7 @@ export function normalizeLegacyCallbackData(data) {
   match = value.match(/^(shop_next|shop_prev|perks_show)_(\d{1,20})$/);
   if (match) {
     const [, action, owner] = match;
-    if (action === "shop_next") return "gb:page:" + owner + ":archive";
+    if (action === "shop_next") return "gb:page:" + owner + ":shop";
     if (action === "shop_prev") return "gb:page:" + owner + ":shop";
     return "gb:page:" + owner + ":perks_owned";
   }
@@ -67,8 +84,8 @@ export function normalizeLegacyCallbackData(data) {
     return "gb:buy:" + owner + ":" + sku;
   }
 
-  match = value.match(/^(buy_small_gift|buy_big_gift|buy_iron|buy_foodset|buy_drinkbox|buy_mystery)_(\d{1,20})$/);
-  if (match) return "gb:page:" + match[2] + ":archive";
+  match = value.match(/^buy_(small_gift|big_gift|iron|foodset|drinkbox|mystery)_(\d{1,20})$/);
+  if (match) return "gb:page:" + match[2] + ":shop";
 
   match = value.match(/^promo_enter_(\d{1,20})$/);
   if (match) return "gm:" + match[1] + ":promo";
