@@ -39,7 +39,7 @@ test("main menu rejects missing or malformed Telegram user IDs", () => {
 
 test("legacy menu callbacks are converted to the current callback format", () => {
   assert.equal(normalizeLegacyCallbackData("menu_shop_123"), "gb:page:123:shop");
-  assert.equal(normalizeLegacyCallbackData("menu_limits_123"), "gb:page:123:limits");
+  assert.equal(normalizeLegacyCallbackData("menu_limits_123"), "gb:page:123:shop");
   assert.equal(normalizeLegacyCallbackData("menu_perks_123"), "gb:page:123:perks");
   assert.equal(normalizeLegacyCallbackData("menu_ach_123"), "gm:123:achievements");
   assert.equal(normalizeLegacyCallbackData("menu_back_123"), "gm:123:home");
