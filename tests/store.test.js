@@ -6,24 +6,17 @@ test("the shop exposes fixed-price products only", () => {
   assert.equal(SHOP_RANDOM_BOXES_ENABLED, false);
 });
 
-test("shop boxes page lists fishing crate milestones and actual rewards", () => {
+test("shop boxes page lists legacy gifts and purchasable boxes", () => {
   const text = buildShopBoxesText();
   for (const expected of [
-    "10 рыб — 📦 Деревянный ящик",
-    "25 рыб — 🧱 Железный ящик",
-    "50 рыб — 🥇 Золотой ящик",
-    "100 рыб — 💠 Титановый ящик",
-    "45%",
-    "55%",
-    "65%",
-    "75%",
-    "использовать предмет N",
-  ]) {
-    assert.ok(text.includes(expected), "missing catalog content: " + expected);
-  }
-  assert.match(text, /300–1[\s\u00a0\u202f]?200🌀/);
-  assert.match(text, /15[\s\u00a0\u202f]?000–50[\s\u00a0\u202f]?000🌀/);
-  assert.match(text, /не покупаются за очки/);
+    "Маленький подарок — 590🌀",
+    "Большой подарок — 3 000🌀",
+    "Железный ящик — 1 500🌀",
+    "Короб напитков — 2 500🌀",
+    "Таинственный бокс — 8 000🌀",
+    "Комплект еды — 3 500🌀",
+    "три случайных предмета",
+  ]) assert.ok(text.includes(expected), "missing catalog content: " + expected);
 });
 
 test("store commands are recognized", () => {
