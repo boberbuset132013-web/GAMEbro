@@ -54,6 +54,7 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
   { command: "ai_settings", description: "Настройки ИИ группы" },
   { command: "ai_on", description: "Включить ИИ группы" },
   { command: "ai_off", description: "Выключить ИИ группы" },
+  { command: "search", description: "Поиск в интернете через ИИ" },
 ]);
 
 const COMMANDS = [
@@ -488,6 +489,7 @@ async function handleUpdate(update, env) {
   const aiAddressed = message.chat.type !== "private" &&
     (/^бот(?:[\s,:!?-]+|$)/i.test(rawText) ||
      /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
+      /^\/search(?:@\w+)?(?:\s|$)/i.test(rawText) ||
      Boolean(message.reply_to_message?.from?.is_bot));
   if (!COMMANDS.includes(command) && !hasDescription && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !promoInputCandidate &&
@@ -1441,6 +1443,7 @@ async function handleGroupAIMessage(message, env, rawText) {
   const promptText = rawText
     .replace(/^бот(?:[\s,:!?-]+|$)/i, "")
     .replace(/^\/ai(?:@\w+)?(?:\s+|$)/i, "")
+    .replace(/^\/search(?:@\w+)?(?:\s+|$)/i, "")
     .trim() ||
     (message.reply_to_message?.from?.is_bot ? rawText : "");
   if (!promptText) return;
@@ -1454,8 +1457,18 @@ async function handleGroupAIMessage(message, env, rawText) {
 
   try {
     const history = await getChatAIMemory(env.shop_db, message.chat.id, message.from.id);
-    const generated = await runChatAIWithProgress(env, message, senderTag, models, history, promptText);
+    const webSearch = shouldSearchWeb(rawText, promptText)
+      ? await searchInternet(env.AI, promptText)
+      : null;
+    const generated = await runChatAIWithProgress(env, message, senderTag, models, history, promptText, {
+      displayName: [message.from?.first_name, message.from?.last_name].filter(Boolean).join(" "),
+      username: message.from?.username,
+      webResults: webSearch?.items || [],
+    });
     const answer = generated.answer;
+    const sourceFooter = webSearch?.items?.length
+      ? "\n\nИсточники:\n" + webSearch.items.map((item) => item.url).filter(Boolean).join("\n")
+      : webSearch?.error ? "\n\nПоиск в интернете не сработал: " + webSearch.error : "";
     await env.shop_db.prepare(
       "INSERT INTO chat_ai_messages (chat_id, user_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)",
     ).bind(String(message.chat.id), String(message.from.id), promptText.slice(0, 3000), Date.now()).run();
@@ -1465,7 +1478,7 @@ async function handleGroupAIMessage(message, env, rawText) {
     await env.shop_db.prepare(
       "DELETE FROM chat_ai_messages WHERE chat_id = ? AND user_id = ? AND id NOT IN (SELECT id FROM chat_ai_messages WHERE chat_id = ? AND user_id = ? ORDER BY id DESC LIMIT 20)",
     ).bind(String(message.chat.id), String(message.from.id), String(message.chat.id), String(message.from.id)).run();
-    await sendMessage(env.BOT_TOKEN, message.chat.id, senderTag + "\n" + escapeHtml(answer.slice(0, 4000)), {
+    await sendMessage(env.BOT_TOKEN, message.chat.id, senderTag + "\n" + escapeHtml((answer + sourceFooter).slice(0, 4000)), {
       ...(message.message_id ? { reply_to_message_id: message.message_id } : {}),
     });
   } catch (error) {
@@ -1479,7 +1492,42 @@ async function handleGroupAIMessage(message, env, rawText) {
   }
 }
 
-async function runChatAIWithProgress(env, message, senderTag, models, history, promptText) {
+function shouldSearchWeb(rawText, promptText) {
+  return /^\/search(?:@\w+)?(?:\s|$)/i.test(String(rawText || "")) ||
+    /(?:найди|поищи|проверь|посмотри|узнай).{0,35}(?:в интернете|в сети|онлайн|в вебе)|(?:поиск в интернете|загугли|свежие новости)/i.test(String(promptText || ""));
+}
+
+async function searchInternet(ai, query) {
+  const restrictedTopic = /(?:оруж|пистолет|винтов|автомат|боеприпас|патрон|взрывчат|нож|кастет|тазер|перцовый баллон|наркот|марихуан|каннабис|кокаин|метамфетамин|табак|вейп|алкогол|казино|ставк|букмекер|рулетк|покер|самоповрежден|суицид)/i;
+  const restrictedIntent = /(?:найди|поищи|где купить|купить|заказать|достать|приобрести|как использовать|как сделать|обойти возраст|без проверки)/i;
+  if (restrictedTopic.test(String(query || "")) && restrictedIntent.test(String(query || ""))) {
+    return { items: [], error: "Поиск по этому запросу недоступен. Я могу помочь только с безопасной общей информацией." };
+  }
+  if (typeof ai?.websearch !== "function") return { items: [], error: "Web Search API недоступен в текущем Worker runtime." };
+  try {
+    const response = await ai.websearch({ gatewayId: "default", query: String(query || "").slice(0, 1024), limit: 5 });
+    if (!response?.ok) return { items: [], error: "Cloudflare Web Search вернул HTTP " + response.status + "." };
+    const payload = await response.json();
+    const candidates = payload?.results || payload?.items || payload?.data || payload?.web?.results || [];
+    const items = (Array.isArray(candidates) ? candidates : []).slice(0, 5).map((item) => ({
+      title: String(item?.title || item?.name || "Источник").slice(0, 180),
+      url: String(item?.url || item?.link || "").slice(0, 1000),
+      description: String(item?.description || item?.snippet || item?.content || "").slice(0, 700),
+    })).filter((item) => /^https?:\/\//i.test(item.url));
+    return items.length ? { items } : { items: [], error: "Поиск не вернул подходящих страниц." };
+  } catch (error) {
+    console.warn("GAMEbro web search failed:", error?.message || "Unknown error");
+    return { items: [], error: "Поиск не настроен или AI Gateway недоступен. Проверь AI Gateway и доступ к Web Search." };
+  }
+}
+
+function formatWebSearchResults(items) {
+  return items.map((item, index) =>
+    (index + 1) + ". " + item.title + "\nURL: " + item.url + "\n" + item.description
+  ).join("\n\n").slice(0, 5000);
+}
+
+async function runChatAIWithProgress(env, message, senderTag, models, history, promptText, context = {}) {
   let progressMessage = null;
   let timer = null;
   let finished = false;
@@ -1517,11 +1565,13 @@ async function runChatAIWithProgress(env, message, senderTag, models, history, p
         const result = await env.AI.run(model.id, {
           messages: [
             { role: "system", content: buildGamebroSystemPrompt(model, {
-              username: message.from?.username,
+              username: context.username,
+              displayName: context.displayName,
               telegramId: message.from?.id,
               creatorTelegramId: env.CREATOR_TELEGRAM_ID,
             }) },
             ...history,
+            ...(context.webResults?.length ? [{ role: "system", content: "Свежие результаты веб-поиска. Используй только сведения из них, когда отвечаешь о текущих фактах; в конце ответа перечисли ссылки на подходящие источники.\n" + formatWebSearchResults(context.webResults) }] : []),
             { role: "user", content: promptText.slice(0, 3000) },
           ],
           max_tokens: 350,
