@@ -672,11 +672,11 @@ async function handleWork(message, user, env) {
   const totalReward = subtotal + chefBuffBonus;
   await db.prepare(
     "UPDATE users SET balance = balance + ?, work_count = work_count + 1, " +
-    "work_bonus_amount = CASE WHEN work_bonus_until > ? THEN 0 ELSE work_bonus_amount END, " +
-    "work_bonus_until = CASE WHEN work_bonus_until > ? THEN 0 ELSE work_bonus_until END " +
+    "work_bonus_amount = CASE WHEN work_bonus_until = ? AND work_bonus_amount = ? AND work_bonus_until > ? THEN 0 ELSE work_bonus_amount END, " +
+    "work_bonus_until = CASE WHEN work_bonus_until = ? AND work_bonus_amount = ? AND work_bonus_until > ? THEN 0 ELSE work_bonus_until END " +
     "WHERE telegram_id = ?",
   )
-    .bind(totalReward, nowSeconds, nowSeconds, String(user.id))
+    .bind(totalReward, Number(player?.work_bonus_until||0), Number(player?.work_bonus_amount||0), nowSeconds, Number(player?.work_bonus_until||0), Number(player?.work_bonus_amount||0), nowSeconds, String(user.id))
     .run();
 
   const row = await db.prepare(
