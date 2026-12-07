@@ -1,4 +1,5 @@
 const POINT_PRODUCTS = {
+import { useFishingInventoryItem } from "./fishing.js";
   gold_bit: { title: "0.1 голды", price: 1000, bits: 1 },
   gold: { title: "1.0 голды", price: 10000, bits: 10 },
   gold10: { title: "10.0 голды", price: 100000, bits: 100 },
@@ -559,6 +560,8 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   }
 
   const item = row.item_id;
+  const fishingResult = await useFishingInventoryItem(db, userId, slot, item);
+  if (fishingResult !== null) return await sendUseResult(env, chatId, fromButton, fishingResult);
   const user = await getStoreUser(db, userId);
   const now = Math.floor(Date.now() / 1000);
 
