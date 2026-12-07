@@ -9,13 +9,13 @@ test("the shop exposes fixed-price products only", () => {
 test("shop boxes page lists legacy gifts and purchasable boxes", () => {
   const text = buildShopBoxesText();
   for (const expected of [
-    "Маленький подарок — 590🌀",
-    "Большой подарок — 3 000🌀",
+    "Маленький подарок — 590🌀 (гарантированно +700🌀)",
+    "Большой подарок — 3 000🌀 (гарантированно +4 500🌀)",
     "Железный ящик — 1 500🌀",
     "Короб напитков — 2 500🌀",
     "Таинственный бокс — 8 000🌀",
     "Комплект еды — 3 500🌀",
-    "три случайных предмета",
+    "Содержимое указано заранее",
   ]) assert.ok(text.includes(expected), "missing catalog content: " + expected);
 });
 
