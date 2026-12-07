@@ -708,7 +708,8 @@ async function handleWork(message, user, env) {
     message.chat.id,
     "✅ <b>РАБОТА ЗАСЧИТАНА!</b>\n" +
       "⏳ Следующая работа через <b>" + formatDuration(workCooldown) + "</b>\n" +
-      "💰 Выплата за работу: <b>" + formatNumber(totalReward) + "🌀</b>\n" +
+      "💼 Базовая оплата за работу: <b>" + formatNumber(reward) + "🌀</b>\n" +
+      (bonusTotal > 0 ? "💰 Итого с бонусами: <b>" + formatNumber(totalReward) + "🌀</b>\n" : "") +
       bonusExplanation + "\n" +
       "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>",
   );
