@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MAIN_MENU_ACTIONS, mainMenuKeyboard, normalizeLegacyCallbackData } from "../src/ui.js";
 
-test("main menu contains navigation, promo entry and daily promo sections", () => {
+test("main menu contains exactly the six requested navigation sections", () => {
   const labels = MAIN_MENU_ACTIONS.map(([label]) => label);
   assert.deepEqual(labels, [
     "👤 Профиль",
@@ -10,26 +10,29 @@ test("main menu contains navigation, promo entry and daily promo sections", () =
     "🎒 Инвентарь",
     "🏆 Достижения",
     "📊 Топ игроков",
-    "⚔️ Дуэли",
     "❔ Помощь",
-    "🎫 Ввести промокод",
-    "🎁 Промокоды дня",
   ]);
-  assert.equal(labels.some((label) => /работ|дуэл/i.test(label)), false);
+  assert.equal(labels.some((label) => /работ|дуэл|промокод/i.test(label)), false);
 });
 
-test("main menu creates valid Telegram callback payloads for the owner", () => {
+test("main menu creates six valid owner-scoped Telegram callback payloads", () => {
   const markup = mainMenuKeyboard(123456789);
   const rows = markup.reply_markup.inline_keyboard;
   const buttons = rows.flat();
-  assert.equal(buttons.length, 9);
-  assert.deepEqual(rows.map((row) => row.length), [2, 2, 2, 2, 1]);
+  assert.equal(buttons.length, 6);
+  assert.deepEqual(rows.map((row) => row.length), [2, 2, 2]);
+  assert.deepEqual(buttons.map((button) => button.callback_data), [
+    "gm:123456789:profile",
+    "gm:123456789:shop",
+    "gm:123456789:inventory",
+    "gm:123456789:achievements",
+    "gm:123456789:top",
+    "gm:123456789:help",
+  ]);
   for (const button of buttons) {
-    assert.ok(button.callback_data.startsWith("gm:123456789:"));
     assert.ok(button.callback_data.length <= 64);
+    assert.equal(typeof button.text, "string");
   }
-  assert.equal(buttons.some((button) => /work/i.test(button.callback_data)), false);
-  assert.equal(buttons.some((button) => button.callback_data.endsWith(":duels")), true);
 });
 
 test("main menu rejects missing or malformed Telegram user IDs", () => {
