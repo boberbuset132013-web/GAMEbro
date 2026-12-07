@@ -816,7 +816,7 @@ export async function getPlayerAIContext(db, userId) {
   if (Number(user.work_bonus_until || 0) > now) effects.push("Временный бонус к работе: +" + Number(user.work_bonus_amount || 0) + "🌀, ещё " + remaining(user.work_bonus_until));
   if (Number(user.work_flat_until || 0) > now) effects.push("Фиксированная прибавка к работе: +" + Number(user.work_flat_amount || 0) + "🌀, ещё " + remaining(user.work_flat_until));
   if (Number(user.shop_discount_until || 0) > now) effects.push("Скидка магазина: " + Number(user.shop_discount_pct || 0) + "%, ещё " + remaining(user.shop_discount_until));
-  if (effects.length === 1 && !equipped) effects.push("Другие временные эффекты: не обнаружены");
+  if (effects.length === 1) effects.push("Другие временные эффекты: не обнаружены");
 
   const inventoryLines = inventory.length
     ? inventory.map((row) => {
