@@ -118,7 +118,10 @@ test("AI system prompt applies selected persona without requiring bot-name repet
 
 test("runtime FAQ contains 500 to 1000 lines and retrieves VIP and feature guidance", () => {
   assert.ok(GAMEBRO_AI_GUIDE_LINES >= 500 && GAMEBRO_AI_GUIDE_LINES <= 1000);
-  assert.match(getGamebroKnowledge("как быстрее получить VIP"), /1200 голды/);
+  assert.match(getGamebroKnowledge("как быстрее получить VIP"), /120,0 голды/);
+  assert.match(getGamebroKnowledge("что такое голда"), /отдельная премиальная валюта/);
+  assert.match(getGamebroKnowledge("чем голда отличается от очков"), /отдельная валюта/);
+  assert.match(getGamebroKnowledge("сколько стоит одна голда"), /10000/);
   assert.match(getGamebroKnowledge("что есть в боте"), /профиль и баланс/);
 });
 
