@@ -12,6 +12,10 @@ import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessa
 const BOT_VERSION = "1.0.0";
 const BOT_DESCRIPTION = "🤖GAMEbro — бот для веселья в чатах!🥳\n\nВерсия: 1.0.0\n\n📢 Официальный канал: https://t.me/GAMEbro_news";
 const BOT_DESCRIPTION_LANGUAGES = Object.freeze(["ru", "en", "fr", "de"]);
+const BOT_PROFILE_REPAIR_INTERVAL_MS = 60 * 1000;
+let botProfileRepairAt = 0;
+let botProfileRepairPromise = null;
+let botProfileRepairResult = null;
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
 let cachedBotUsername = "";
 const WORK_COOLDOWN_MS = 30 * 60 * 1000;
@@ -145,6 +149,23 @@ export default {
 };
 
 async function enforceTelegramBotProfile(token) {
+  const now = Date.now();
+  if (botProfileRepairPromise) return botProfileRepairPromise;
+  if (botProfileRepairResult && now - botProfileRepairAt < BOT_PROFILE_REPAIR_INTERVAL_MS) {
+    return botProfileRepairResult;
+  }
+
+  botProfileRepairPromise = updateTelegramBotProfile(token);
+  try {
+    botProfileRepairResult = await botProfileRepairPromise;
+    botProfileRepairAt = Date.now();
+    return botProfileRepairResult;
+  } finally {
+    botProfileRepairPromise = null;
+  }
+}
+
+async function updateTelegramBotProfile(token) {
   const methods = [
     ["setMyDescription", BOT_DESCRIPTION, null],
     ["setMyShortDescription", BOT_DESCRIPTION, null],
