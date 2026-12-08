@@ -2,7 +2,7 @@ import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
 import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
-import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState, sanitizeAIResponse } from "./ai.js";
+import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState, sanitizeAIResponse, isReplyToBotMessage } from "./ai.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 import { handleCubesMessage } from "./cubes.js";
 import { handleRouletteMessage } from "./roulette.js";
@@ -709,13 +709,21 @@ async function handleUpdate(update, env) {
   const aiEnableCommand = command === "включить ии" || command === "ai_on";
   const aiDisableCommand = command === "выключить ии" || command === "ai_off";
   const repliedToMessage = Boolean(message.reply_to_message);
+  let repliedToGamebro = false;
+  if (message.reply_to_message?.from?.is_bot) {
+    try {
+      repliedToGamebro = isReplyToBotMessage(message, await getBotIdentity(env));
+    } catch (error) {
+      console.error("GAMEbro reply identity check failed:", error?.message || "Unknown error");
+    }
+  }
   const aiNameMention = /(?:^|\s)(?:гейм\s*бро|гей\s*бро)(?=$|[\s,:!?—-])/i.test(rawText);
   const aiAddressed = ["group", "supergroup"].includes(message.chat.type) &&
     (/^(?:бот|гейм\s*бро|гей\s*бро)(?:[\s,:!?—-]+|$)/i.test(rawText) ||
      aiNameMention ||
      /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
      /^\/search(?:@\w+)?(?:\s|$)/i.test(rawText) ||
-     (repliedToMessage && !COMMANDS.includes(command) &&
+     (repliedToGamebro && !COMMANDS.includes(command) &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) &&
       !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) &&
       !isMineMessage(rawText)));
@@ -764,7 +772,7 @@ async function handleUpdate(update, env) {
   if (aiAddressed) {
     const daily = await trackDailyLogin(env.shop_db, message.from.id);
     await checkDailyAchievements(env.shop_db, message.from.id, Number(daily?.login_streak || 0), message.chat.id, env);
-    await handleGroupAIMessage(message, env, rawText, repliedToMessage);
+    await handleGroupAIMessage(message, env, rawText);
     return;
   }
 
@@ -1848,14 +1856,10 @@ async function maybeHandleProactiveAIMessage(message, env, rawText) {
   }
 }
 
-async function handleGroupAIMessage(message, env, rawText, replyToGamebro = false) {
+async function handleGroupAIMessage(message, env, rawText) {
   const settings = await getChatAISettings(env.shop_db, message.chat.id);
   const senderTag = formatGroupSender(message.from);
-  if (Number(settings.enabled) !== 1) {
-    await sendMessage(env.BOT_TOKEN, message.chat.id,
-      senderTag + "\nИИ сейчас выключен. Администратор чата может включить его командой <code>настройки бота</code>.");
-    return;
-  }
+  if (Number(settings.enabled) !== 1) return;
   if (!env.AI) {
     await sendMessage(env.BOT_TOKEN, message.chat.id,
       senderTag + "\nИИ недоступен: проверь привязку Workers AI (AI) в настройках Worker.");
