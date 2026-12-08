@@ -165,8 +165,8 @@ export function buildGamebroSystemPrompt(model, context = {}) {
 }
 
 
-const ADULT_PROMO_PATTERN = /(?:\\bundress\\b|\\bnudify\\b|\\bdeepfake\\s*nudes?\\b|\\bai\\s*porn\\b|\\bporn\\s*gen(?:erator)?\\b|\\bbest\\s+ai\\s+porn\\b|раздень\\s*(?:девушк|женщин|подруг)|\\bпорно\\s*(?:генератор|генерац))/i;
-const EXTERNAL_LINK_PATTERN = /https?:\\/\\/|t\\.me\\//i;
+const ADULT_PROMO_PATTERN = /(?:\bundress\b|\bnudify\b|\bdeepfake\s*nudes?\b|\bai\s*porn\b|\bporn\s*gen(?:erator)?\b|\bbest\s+ai\s+porn\b|раздень\s*(?:девушк|женщин|подруг)|\bпорно\s*(?:генератор|генерац))/i;
+const EXTERNAL_LINK_PATTERN = /https?:\/\/|t\.me\//i;
 
 export function sanitizeAIResponse(value) {
   const answer = String(value || "").trim();
