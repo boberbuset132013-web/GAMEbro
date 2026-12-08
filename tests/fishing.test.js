@@ -20,6 +20,7 @@ import {
   calculateBiteWait,
   getPullDrain,
   getBiteWindowStatus,
+  isBiteReadyForNotification,
   resolvePullTargetClick,
   isFishingMessage,
   fishingItemLabel,
@@ -127,4 +128,13 @@ test("pull minigame adds force only when the moving target is clicked",()=>{
   const pull={force:4,power:3,correctPos:1};
   assert.deepEqual(resolvePullTargetClick(pull,1,2),{hitTarget:true,force:7,correctPos:2});
   assert.deepEqual(resolvePullTargetClick(pull,0,2),{hitTarget:false,force:4,correctPos:1});
+});
+
+test("bite notification becomes due automatically without a check callback",()=>{
+  const cast={phase:"waiting",biteAt:200,biteUntil:320,chatId:"-100123",messageId:55,biteNotified:false};
+  assert.equal(isBiteReadyForNotification(cast,199),false);
+  assert.equal(isBiteReadyForNotification(cast,200),true);
+  assert.equal(isBiteReadyForNotification({...cast,biteNotified:true},200),false);
+  assert.equal(isBiteReadyForNotification({...cast,messageId:0},200),false);
+  assert.equal(isBiteReadyForNotification({...cast,phase:"choose_spot"},200),false);
 });
