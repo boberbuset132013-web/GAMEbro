@@ -693,6 +693,7 @@ async function handleUpdate(update, env) {
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !promoInputCandidate &&
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed && !proactiveCandidate) return;
   await ensureSchema(env.shop_db);
+  const actionMessage = rawText.startsWith("/") ? { ...message, text: command } : message;
   if (proactiveCandidate) {
     await maybeHandleProactiveAIMessage(message, env, rawText);
     return;
@@ -728,7 +729,7 @@ async function handleUpdate(update, env) {
   if (aiAddressed) {
     const daily = await trackDailyLogin(env.shop_db, message.from.id);
     await checkDailyAchievements(env.shop_db, message.from.id, Number(daily?.login_streak || 0), message.chat.id, env);
-    await handleGroupAIMessage(message, env, rawText, replyToGamebro);
+    await handleGroupAIMessage(message, env, rawText, repliedToMessage);
     return;
   }
 
@@ -745,16 +746,16 @@ async function handleUpdate(update, env) {
   }
   if (await handlePromoSessionInput(message, message.from, env)) return;
 
-  if (isFishingMessage(rawText) || command === "fish") {
+  if (isFishingMessage(rawText) || command === "рыбалка") {
     await ensureStoreSchema(env.shop_db);
     await handleFishingMessage({ ...message, text: command === "fish" ? "рыбалка" : rawText }, env, awardAchievement);
     return;
   }
-  if (await handleMinesweeperMessage(message, env)) return;
-  if (await handleRouletteMessage(message, env)) return;
-  if (await handleCubesMessage(message, env)) return;
-  if (await handleStoreMessage(message, env)) return;
-  if (await handleDuelMessage(message, env)) return;
+  if (await handleMinesweeperMessage(actionMessage, env)) return;
+  if (await handleRouletteMessage(actionMessage, env)) return;
+  if (await handleCubesMessage(actionMessage, env)) return;
+  if (await handleStoreMessage(actionMessage, env)) return;
+  if (await handleDuelMessage(actionMessage, env)) return;
   if (descriptionCommand) {
     if (!descriptionText) {
       await sendMessage(env.BOT_TOKEN, message.chat.id,
