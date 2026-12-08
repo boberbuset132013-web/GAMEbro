@@ -134,6 +134,7 @@ test("bite notification becomes due automatically without a check callback",()=>
   const cast={phase:"waiting",biteAt:200,biteUntil:320,chatId:"-100123",messageId:55,biteNotified:false};
   assert.equal(isBiteReadyForNotification(cast,199),false);
   assert.equal(isBiteReadyForNotification(cast,200),true);
+  assert.equal(isBiteReadyForNotification({...cast,biteUntil:150},250),true);
   assert.equal(isBiteReadyForNotification({...cast,biteNotified:true},200),false);
   assert.equal(isBiteReadyForNotification({...cast,messageId:0},200),false);
   assert.equal(isBiteReadyForNotification({...cast,phase:"choose_spot"},200),false);
