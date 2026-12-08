@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MINE_LOOT, PICKAXES, isMineMessage } from "../src/mining.js";
+import { CHAT_AI_MODELS, buildGamebroSystemPrompt } from "../src/ai.js";
 
 test("mine has exactly 100 unique loot types split across three locations", () => {
   assert.equal(MINE_LOOT.length, 100);
@@ -24,4 +25,13 @@ test("mine command recognizes Russian and English entry points only", () => {
   assert.equal(isMineMessage("/mine"), true);
   assert.equal(isMineMessage("mining"), true);
   assert.equal(isMineMessage("работать"), false);
+});
+
+test("AI system prompt does not address the account as creator", () => {
+  const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0], {
+    username: "Spamton_BigShot_hahaha",
+    displayName: "Player",
+  });
+  assert.doesNotMatch(prompt, /Текущий собеседник — создатель/i);
+  assert.match(prompt, /Не называй собеседника создателем/i);
 });
