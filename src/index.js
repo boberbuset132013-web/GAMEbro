@@ -13,6 +13,11 @@ const BOT_VERSION = "1.0.0";
 const BOT_DESCRIPTION = "🤖GAMEbro — бот для веселья в чатах!🥳\n\nВерсия: 1.0.0\n\n📢 Официальный канал: https://t.me/GAMEbro_news";
 const BOT_DESCRIPTION_LANGUAGES = Object.freeze(["ru", "en", "fr", "de"]);
 const BOT_PROFILE_REPAIR_INTERVAL_MS = 60 * 1000;
+const WEBHOOK_REPAIR_INTERVAL_MS = 60 * 1000;
+const CANONICAL_WORKER_ORIGIN = "https://mybot.boberbuset132013.workers.dev";
+let webhookRepairAt = 0;
+let webhookRepairToken = "";
+let webhookRepairPromise = null;
 let botProfileRepairAt = 0;
 let botProfileRepairPromise = null;
 let botProfileRepairPromiseToken = "";
@@ -20,6 +25,8 @@ let botProfileRepairToken = "";
 let botProfileRepairResult = null;
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
 let cachedBotUsername = "";
+let cachedBotId = "";
+let cachedBotIdentityToken = "";
 const WORK_COOLDOWN_MS = 30 * 60 * 1000;
 const WORK_REWARD_MIN = 100;
 const WORK_REWARD_MAX = 300;
@@ -336,7 +343,13 @@ async function healthCheck(env, workerOrigin) {
   const profile = env.BOT_TOKEN
     ? await enforceTelegramBotProfile(env.BOT_TOKEN)
     : { ok: false, error: "BOT_TOKEN is not configured" };
-  const webhook = await getWebhookDiagnostics(env, workerOrigin);
+  let webhook = await getWebhookDiagnostics(env, workerOrigin);
+  if (webhook.checked === true &&
+      (!webhook.configured || webhook.urlMatchesWorker === false || webhook.callbackQueriesEnabled === false)) {
+    const repair = await repairTelegramWebhook(env, workerOrigin);
+    webhook = await getWebhookDiagnostics(env, workerOrigin);
+    webhook.repair = repair;
+  }
   const buttons = getButtonDiagnostics(webhook);
   if (!env.shop_db) {
     return Response.json(
@@ -419,6 +432,54 @@ function getButtonDiagnostics(webhook) {
     endToEndTestHint: "Для полной проверки нажми настоящую inline-кнопку в Telegram и проверь логи Worker.",
     issues,
   };
+}
+
+async function repairTelegramWebhook(env, workerOrigin) {
+  if (!env.BOT_TOKEN) return { attempted: false, error: "BOT_TOKEN is not configured" };
+  let origin;
+  try { origin = new URL(workerOrigin); }
+  catch { return { attempted: false, error: "Invalid Worker origin" }; }
+  if (origin.origin !== CANONICAL_WORKER_ORIGIN) {
+    return { attempted: false, error: "Automatic repair is restricted to the canonical GAMEbro Worker URL." };
+  }
+
+  const token = String(env.BOT_TOKEN);
+  if (webhookRepairToken !== token) {
+    webhookRepairToken = token;
+    webhookRepairAt = 0;
+    webhookRepairPromise = null;
+  }
+  if (webhookRepairPromise) return await webhookRepairPromise;
+  if (Date.now() - webhookRepairAt < WEBHOOK_REPAIR_INTERVAL_MS) {
+    return { attempted: false, reason: "repair cooldown" };
+  }
+
+  webhookRepairAt = Date.now();
+  webhookRepairPromise = (async () => {
+    const payload = {
+      url: CANONICAL_WORKER_ORIGIN + "/telegram",
+      allowed_updates: ["message", "callback_query"],
+      drop_pending_updates: false,
+    };
+    if (env.TELEGRAM_WEBHOOK_SECRET) payload.secret_token = env.TELEGRAM_WEBHOOK_SECRET;
+
+    try {
+      const response = await fetch("https://api.telegram.org/bot" + token + "/setWebhook", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      return response.ok && result?.ok === true
+        ? { attempted: true, ok: true }
+        : { attempted: true, ok: false, error: result?.description || "Telegram rejected setWebhook" };
+    } catch (error) {
+      return { attempted: true, ok: false, error: String(error?.message || "Telegram setWebhook failed").slice(0, 180) };
+    } finally {
+      webhookRepairPromise = null;
+    }
+  })();
+  return await webhookRepairPromise;
 }
 
 async function getWebhookDiagnostics(env, workerOrigin) {
@@ -615,13 +676,16 @@ async function handleUpdate(update, env) {
   const aiSettingsCommand = ["настройка бота", "настройки бота", "настройка ии", "настройки ии", "ai_settings"].includes(command);
   const aiEnableCommand = command === "включить ии" || command === "ai_on";
   const aiDisableCommand = command === "выключить ии" || command === "ai_off";
+  const repliedToBot = Boolean(message.reply_to_message?.from?.is_bot);
+  const replyToGamebro = repliedToBot &&
+    String(message.reply_to_message.from.id) === await getBotId(env);
   const aiAddressed = message.chat.type !== "private" &&
     (/^бот(?:[\s,:!?-]+|$)/i.test(rawText) ||
      /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
       /^\/search(?:@\w+)?(?:\s|$)/i.test(rawText) ||
-     Boolean(message.reply_to_message?.from?.is_bot));
+     replyToGamebro);
   const proactiveCandidate = ["group", "supergroup"].includes(message.chat.type) &&
-    !message.from.is_bot && rawText.length >= 12 && !rawText.startsWith("/") &&
+    !message.from.is_bot && !repliedToBot && rawText.length >= 12 && !rawText.startsWith("/") &&
     !COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
     !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !promoInputCandidate &&
     !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed;
@@ -664,7 +728,7 @@ async function handleUpdate(update, env) {
   if (aiAddressed) {
     const daily = await trackDailyLogin(env.shop_db, message.from.id);
     await checkDailyAchievements(env.shop_db, message.from.id, Number(daily?.login_streak || 0), message.chat.id, env);
-    await handleGroupAIMessage(message, env, rawText);
+    await handleGroupAIMessage(message, env, rawText, replyToGamebro);
     return;
   }
 
@@ -1339,21 +1403,40 @@ async function sendGroupPrivatePrompt(message,env,command,rawText) {
   await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,text,extra);
 }
 
-async function getBotUsername(env) {
-  const configured = String(env.BOT_USERNAME || "").trim().replace(/^@/,"");
-  if (/^[A-Za-z0-9_]{5,32}$/.test(configured)) return configured;
-  if (cachedBotUsername) return cachedBotUsername;
+async function getBotIdentity(env) {
+  const token = String(env.BOT_TOKEN || "");
+  if (!token) throw new Error("Telegram bot token is not configured.");
+  if (cachedBotIdentityToken !== token) {
+    cachedBotIdentityToken = token;
+    cachedBotId = "";
+    cachedBotUsername = "";
+  }
+  if (cachedBotId && cachedBotUsername) {
+    return { id: cachedBotId, username: cachedBotUsername };
+  }
 
-  const response = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/getMe");
+  const response = await fetch("https://api.telegram.org/bot" + token + "/getMe");
   let result;
   try { result = await response.json(); }
   catch { throw new Error("Telegram getMe returned invalid JSON."); }
+  const id = String(result?.result?.id || "");
   const username = String(result?.result?.username || "").replace(/^@/,"");
-  if (!response.ok || result?.ok !== true || !/^[A-Za-z0-9_]{5,32}$/.test(username)) {
-    throw new Error(result?.description || "Telegram bot username is unavailable.");
+  if (!response.ok || result?.ok !== true || !/^\d+$/.test(id) || !/^[A-Za-z0-9_]{5,32}$/.test(username)) {
+    throw new Error(result?.description || "Telegram bot identity is unavailable.");
   }
+  cachedBotId = id;
   cachedBotUsername = username;
-  return username;
+  return { id, username };
+}
+
+async function getBotId(env) {
+  return (await getBotIdentity(env)).id;
+}
+
+async function getBotUsername(env) {
+  const configured = String(env.BOT_USERNAME || "").trim().replace(/^@/,"");
+  if (/^[A-Za-z0-9_]{5,32}$/.test(configured)) return configured;
+  return (await getBotIdentity(env)).username;
 }
 
 async function createGroupStartPayload(chatId,env,actionCode="menu") {
@@ -1719,7 +1802,7 @@ async function maybeHandleProactiveAIMessage(message, env, rawText) {
   }
 }
 
-async function handleGroupAIMessage(message, env, rawText) {
+async function handleGroupAIMessage(message, env, rawText, replyToGamebro = false) {
   const settings = await getChatAISettings(env.shop_db, message.chat.id);
   const senderTag = formatGroupSender(message.from);
   if (Number(settings.enabled) !== 1) {
@@ -1737,7 +1820,7 @@ async function handleGroupAIMessage(message, env, rawText) {
     .replace(/^\/ai(?:@\w+)?(?:\s+|$)/i, "")
     .replace(/^\/search(?:@\w+)?(?:\s+|$)/i, "")
     .trim() ||
-    (message.reply_to_message?.from?.is_bot ? rawText : "");
+    (replyToGamebro ? rawText : "");
   if (!promptText) return;
 
   const models = selectChatAIModels(settings.model_id, promptText);
