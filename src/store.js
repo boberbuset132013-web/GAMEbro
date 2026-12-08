@@ -370,9 +370,11 @@ export async function handleStoreCallback(query, env) {
   }
   if (action === "buy") {
     const result = await buyProduct(env.shop_db, userId, parts[3]);
+    query._gamebroCallbackAnswered = true;
     if (result.rewardAlert) {
-      query._gamebroCallbackAnswered = true;
       await answerCallback(env.BOT_TOKEN, query.id, result.rewardAlert, true);
+    } else {
+      await answerCallback(env.BOT_TOKEN, query.id, result.ok ? "" : result.message, !result.ok);
     }
     await showPage(env, chat.id, userId, result.page || "shop", query.message.message_id, result.rewardAlert ? "" : result.message);
     return true;
