@@ -233,6 +233,31 @@ async function updateTelegramBotProfile(token) {
       });
     }
   }
+  try {
+    const commandsResponse = await fetch("https://api.telegram.org/bot" + token + "/setMyCommands", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        commands: TELEGRAM_BOT_COMMANDS,
+        scope: { type: "default" },
+        language_code: "ru",
+      }),
+    });
+    const commandsResult = await commandsResponse.json();
+    results.push({
+      method: "setMyCommands",
+      language: "ru",
+      ok: commandsResponse.ok && commandsResult?.ok === true,
+      error: commandsResponse.ok && commandsResult?.ok === true ? null : (commandsResult?.description || "Telegram rejected command registration"),
+    });
+  } catch (error) {
+    results.push({
+      method: "setMyCommands",
+      language: "ru",
+      ok: false,
+      error: String(error?.message || "Telegram command registration failed").slice(0, 180),
+    });
+  }
   const failed = results.filter((item) => !item.ok);
   return {
     ok: failed.length === 0,
