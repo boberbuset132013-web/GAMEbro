@@ -677,12 +677,12 @@ async function handleUpdate(update, env) {
   const aiEnableCommand = command === "включить ии" || command === "ai_on";
   const aiDisableCommand = command === "выключить ии" || command === "ai_off";
   const repliedToMessage = Boolean(message.reply_to_message);
-  const aiNameMention = /(?:^|\\s)(?:гейм\\s*бро|гей\\s*бро)(?=$|[\\s,:!?—-])/i.test(rawText);
+  const aiNameMention = /(?:^|\s)(?:гейм\s*бро|гей\s*бро)(?=$|[\s,:!?—-])/i.test(rawText);
   const aiAddressed = ["group", "supergroup"].includes(message.chat.type) &&
-    (/^(?:бот|гейм\\s*бро|гей\\s*бро)(?:[\\s,:!?—-]+|$)/i.test(rawText) ||
+    (/^(?:бот|гейм\s*бро|гей\s*бро)(?:[\s,:!?—-]+|$)/i.test(rawText) ||
      aiNameMention ||
-     /^\\/ai(?:@\\w+)?(?:\\s|$)/i.test(rawText) ||
-     /^\\/search(?:@\\w+)?(?:\\s|$)/i.test(rawText) ||
+     /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
+     /^\/search(?:@\w+)?(?:\s|$)/i.test(rawText) ||
      repliedToMessage);
   const proactiveCandidate = ["group", "supergroup"].includes(message.chat.type) &&
     !message.from.is_bot && !repliedToMessage && rawText.length >= 12 && !rawText.startsWith("/") &&
@@ -815,8 +815,8 @@ export function normalizeCommand(raw) {
   const command = raw
     .trim()
     .toLowerCase()
-    .replace(/^\\/+/, "")
-    .replace(/@\\S+$/, "")
+    .replace(/^\/+/, "")
+    .replace(/@\S+$/, "")
     .replace(/[.!?]+$/g, "")
     .trim();
   const aliases = {
@@ -1824,10 +1824,10 @@ async function handleGroupAIMessage(message, env, rawText, replyToGamebro = fals
     return;
   }
   const promptText = rawText
-    .replace(/^(?:бот|гейм\\s*бро|гей\\s*бро)(?:[\\s,:!?—-]+|$)/i, "")
-    .replace(/(?:^|\\s)(?:гейм\\s*бро|гей\\s*бро)(?=$|[\\s,:!?—-])/ig, " ")
-    .replace(/^\\/ai(?:@\\w+)?(?:\\s+|$)/i, "")
-    .replace(/^\\/search(?:@\\w+)?(?:\\s+|$)/i, "")
+    .replace(/^(?:бот|гейм\s*бро|гей\s*бро)(?:[\s,:!?—-]+|$)/i, "")
+    .replace(/(?:^|\s)(?:гейм\s*бро|гей\s*бро)(?=$|[\s,:!?—-])/ig, " ")
+    .replace(/^\/ai(?:@\w+)?(?:\s+|$)/i, "")
+    .replace(/^\/search(?:@\w+)?(?:\s+|$)/i, "")
     .trim();
   if (!promptText) return;
 
