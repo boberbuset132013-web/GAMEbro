@@ -690,7 +690,10 @@ async function handleUpdate(update, env) {
      aiNameMention ||
      /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
      /^\/search(?:@\w+)?(?:\s|$)/i.test(rawText) ||
-     repliedToMessage);
+     (repliedToMessage && !COMMANDS.includes(command) &&
+      !isStoreMessage(rawText) && !isDuelMessage(rawText) &&
+      !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) &&
+      !isMineMessage(rawText)));
   const proactiveCandidate = ["group", "supergroup"].includes(message.chat.type) &&
     !message.from.is_bot && !repliedToMessage && rawText.length >= 12 && !rawText.startsWith("/") &&
     !COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
