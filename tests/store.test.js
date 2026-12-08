@@ -1,23 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SHOP_RANDOM_BOXES_ENABLED, buildShopBoxesText, isStoreMessage, redeemPromoReward } from "../src/store.js";
+import { SHOP_RANDOM_BOXES_ENABLED, buildShopBoxesText, isStoreMessage, redeemPromoReward, resolveGiftReward } from "../src/store.js";
 
 test("the shop exposes fixed-price products only", () => {
   assert.equal(SHOP_RANDOM_BOXES_ENABLED, true);
 });
 
-test("shop boxes page lists legacy gifts and purchasable boxes", () => {
-  assert.match(buildShopBoxesText(), /БОКСЫ И ПОДАРКИ/);
-  const text = buildShopBoxesText();
-  for (const expected of [
-    "Маленький подарок — 590🌀 (гарантированно +700🌀)",
-    "Большой подарок — 3 000🌀 (гарантированно +4 500🌀)",
-    "Железный ящик — 1 500🌀",
-    "Короб напитков — 2 500🌀",
-    "Таинственный бокс — 8 000🌀",
-    "Комплект еды — 3 500🌀",
-    "Содержимое указано заранее",
-  ]) assert.ok(text.includes(expected), "missing catalog content: " + expected);
+test("small and big gifts only resolve to inventory items, never points", () => {
+  const small = new Set(Array.from({length:1000},(_,i)=>resolveGiftReward("small_gift",i/1000)));
+  const big = new Set(Array.from({length:1000},(_,i)=>resolveGiftReward("big_gift",i/1000)));
+  assert.deepEqual([...small].sort(),["chocolate","coffee","energy","flashka","lemonade"].sort());
+  assert.deepEqual([...big].sort(),["energy","flashka","glasses","laptop","lemonade","mirror","pistol","wand"].sort());
+  assert.throws(()=>resolveGiftReward("small_gift",1),RangeError);
+});
+
+test("gift catalog describes item drops and never promises point payouts", () => {
+  const text=buildShopBoxesText();
+  assert.match(text,/БОКСЫ И ПОДАРКИ/);
+  assert.match(text,/Маленький подарок — 590🌀/);
+  assert.match(text,/Большой подарок — 3 000🌀/);
+  assert.match(text,/Пистолет/);
+  assert.match(text,/Подарки не начисляют очки/);
+  assert.doesNotMatch(text,/\+700|\+4 500|гарантированно/);
+  for(const expected of ["Железный ящик — 1 500🌀","Короб напитков — 2 500🌀","Таинственный бокс — 8 000🌀","Комплект еды — 3 500🌀"]) {
+    assert.ok(text.includes(expected),"missing catalog content: "+expected);
+  }
 });
 
 test("store commands are recognized", () => {
