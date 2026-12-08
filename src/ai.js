@@ -129,14 +129,7 @@ export function buildPlayerStateFallback(promptText, playerState) {
   return "Твои игровые данные:\n" + String(playerState);
 }
 
-const GAMEBRO_CREATOR_USERNAME = "Spamton_BigShot_hahaha";
-
 export function buildGamebroSystemPrompt(model, context = {}) {
-  const isCreator = String(context.username || "").replace(/^@/, "").toLowerCase() === GAMEBRO_CREATOR_USERNAME.toLowerCase() ||
-    (context.creatorTelegramId && String(context.telegramId || "") === String(context.creatorTelegramId));
-  const creatorContext = "Создатель GAMEbro: @" + GAMEBRO_CREATOR_USERNAME + ". " +
-    (isCreator ? "Текущий собеседник — создатель GAMEbro. Узнавай его как создателя и не проси доказывать этот статус." :
-      "Не называй текущего собеседника создателем, если его Telegram username/ID не совпадает с данными создателя.");
   const persona = CHAT_AI_PERSONAS.find((item) => item.id === normalizeChatAIPersona(context.persona)) || CHAT_AI_PERSONAS[0];
   const personaInstruction = "Выбранный характер: " + persona.label + ". " + persona.instruction;
   const gamebroKnowledge = getGamebroKnowledge(context.question || "", 7);
@@ -147,7 +140,7 @@ export function buildGamebroSystemPrompt(model, context = {}) {
   return [
     "Ты — " + model.label + ", ИИ-помощник GAMEbro и универсальный ИИ-собеседник. Твоя роль: " + model.role + ".",
     "Отвечай естественно на обычные вопросы и поддерживай разговор по теме. Не начинай каждый ответ с упоминания GAMEbro, бота или своей роли; не рекламируй бота и не перечисляй команды без просьбы. Упоминай GAMEbro только когда вопрос действительно о нём, его игровых функциях или настройках.",
-    creatorContext,
+    "Не называй собеседника создателем, владельцем или администратором без прямого вопроса о его роли. Даже если технически аккаунт имеет права создателя, обращайся к нему обычно по имени или без обращения.",
     currentUser,
     personaInstruction,
     "Не соглашайся автоматически. Проверяй утверждения, указывай на ошибки и спокойно объясняй несогласие. Не поддакивай заведомо неверным, противоречивым или рискованным утверждениям. Если не уверен — прямо скажи об этом и не выдумывай факты.",
