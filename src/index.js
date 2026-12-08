@@ -55,6 +55,7 @@ const GROUP_START_ACTIONS = Object.freeze({
   transfer: { command: "передать очки 100", purpose: "передать очки игроку", note: "Ответь на сообщение игрока или укажи его @username." },
   description: { command: "+описание текст", purpose: "изменить описание профиля" },
   item: { command: "использовать предмет N", purpose: "использовать предмет из инвентаря" },
+  mine: { command: "шахта", purpose: "добывать ресурсы, улучшать кирку, вагонетку и бур" },
   general: { command: "меню", purpose: "открыть главное меню" },
 });
 
@@ -67,6 +68,7 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
   { command: "cubes", description: "Бесплатная игра в кости" },
   { command: "fish", description: "Рыбалка и ящики" },
   { command: "mines", description: "Сапёр 9×9" },
+  { command: "mine", description: "Шахта и добыча ресурсов" },
   { command: "top", description: "Топ игроков" },
   { command: "achievements", description: "Достижения" },
   { command: "creators", description: "Создатели GAMEbro" },
@@ -828,7 +830,7 @@ export function normalizeCommand(raw) {
     .trim();
   const aliases = {
     work: "работать", profile: "профиль", menu: "меню", help: "помощь",
-    cubes: "кубы", fish: "рыбалка", mines: "сапёр", minesweeper: "сапёр",
+    cubes: "кубы", fish: "рыбалка", mines: "сапёр", minesweeper: "сапёр", mine: "шахта", mining: "шахта",
     shop: "магазин", inventory: "инвентарь", top: "топ",
     achievements: "ачивки", creators: "создатели", roulette: "рулетка",
   };
@@ -2263,6 +2265,7 @@ async function handleHelp(message,env) {
     "🎲 <code>кубы</code> — ставка 50🌀, выигрыш 200–300🌀\n🎰 <code>рулетка</code> — ставка 50🌀, шанс выигрыша 36%\n"+
     "🎣 <code>рыбалка</code> — ловить рыбу и улучшать снасти\n"+
     "💣 <code>сапёр</code> — бесплатная игра 9×9, победа даёт 1 000 очков\n"+
+    "⛏️ <code>шахта</code> — добыча 100 видов ресурсов, кирки, вагонетка и автоматический бур\n"+
     "🛒 <code>магазин</code> — открыть магазин\n"+
     "🎒 <code>инвентарь</code> — список предметов\n"+
     "🧩 <code>использовать предмет N</code> — применить предмет\n"+
