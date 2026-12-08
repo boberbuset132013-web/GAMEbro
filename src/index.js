@@ -15,6 +15,8 @@ const BOT_DESCRIPTION_LANGUAGES = Object.freeze(["ru", "en", "fr", "de"]);
 const BOT_PROFILE_REPAIR_INTERVAL_MS = 60 * 1000;
 let botProfileRepairAt = 0;
 let botProfileRepairPromise = null;
+let botProfileRepairPromiseToken = "";
+let botProfileRepairToken = "";
 let botProfileRepairResult = null;
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
 let cachedBotUsername = "";
@@ -149,19 +151,34 @@ export default {
 };
 
 async function enforceTelegramBotProfile(token) {
+  if (botProfileRepairToken !== token) {
+    botProfileRepairToken = token;
+    botProfileRepairAt = 0;
+    botProfileRepairResult = null;
+  }
   const now = Date.now();
-  if (botProfileRepairPromise) return botProfileRepairPromise;
+  if (botProfileRepairPromise && botProfileRepairPromiseToken === token) {
+    return botProfileRepairPromise;
+  }
   if (botProfileRepairResult && now - botProfileRepairAt < BOT_PROFILE_REPAIR_INTERVAL_MS) {
     return botProfileRepairResult;
   }
 
-  botProfileRepairPromise = updateTelegramBotProfile(token);
+  const pending = updateTelegramBotProfile(token);
+  botProfileRepairPromise = pending;
+  botProfileRepairPromiseToken = token;
   try {
-    botProfileRepairResult = await botProfileRepairPromise;
-    botProfileRepairAt = Date.now();
-    return botProfileRepairResult;
+    const result = await pending;
+    if (botProfileRepairToken === token) {
+      botProfileRepairResult = result;
+      botProfileRepairAt = Date.now();
+    }
+    return result;
   } finally {
-    botProfileRepairPromise = null;
+    if (botProfileRepairPromiseToken === token) {
+      botProfileRepairPromise = null;
+      botProfileRepairPromiseToken = "";
+    }
   }
 }
 
