@@ -169,3 +169,13 @@ export function sanitizeAIResponse(value) {
   }
   return answer;
 }
+
+/**
+ * Returns true only when a Telegram message replies to this bot's own message.
+ * A reply to another participant or another bot must not trigger group AI.
+ */
+export function isReplyToBotMessage(message, botIdentity) {
+  const sender = message?.reply_to_message?.from;
+  if (!sender?.is_bot || !sender.id || !botIdentity?.id) return false;
+  return String(sender.id) === String(botIdentity.id);
+}
