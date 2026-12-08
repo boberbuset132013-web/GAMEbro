@@ -677,8 +677,14 @@ async function handleUpdate(update, env) {
   const aiEnableCommand = command === "включить ии" || command === "ai_on";
   const aiDisableCommand = command === "выключить ии" || command === "ai_off";
   const repliedToBot = Boolean(message.reply_to_message?.from?.is_bot);
-  const replyToGamebro = repliedToBot &&
-    String(message.reply_to_message.from.id) === await getBotId(env);
+  let replyToGamebro = false;
+  if (repliedToBot) {
+    try {
+      replyToGamebro = String(message.reply_to_message.from.id) === await getBotId(env);
+    } catch (error) {
+      console.error("Could not verify Telegram reply target:", error?.message || "Unknown error");
+    }
+  }
   const aiAddressed = message.chat.type !== "private" &&
     (/^бот(?:[\s,:!?-]+|$)/i.test(rawText) ||
      /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
