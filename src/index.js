@@ -8,6 +8,7 @@ import { handleCubesMessage } from "./cubes.js";
 import { handleRouletteMessage } from "./roulette.js";
 import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats } from "./fishing.js";
 import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessage, expireMinesweeperGames } from "./minesweeper.js";
+import { handleMineMessage, handleMineCallback, isMineMessage, processMineDrills } from "./mining.js";
 
 const BOT_VERSION = "1.0.0";
 const BOT_DESCRIPTION = "🤖GAMEbro — бот для веселья в чатах!🥳\n\nВерсия: 1.0.0\n\n📢 Официальный канал: https://t.me/GAMEbro_news";
@@ -82,7 +83,7 @@ const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
   "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота", "кубы", "кубики", "cubes", "рулетка", "рулет", "roulette", "fish",
   "рыбалка", "рыбачить", "порыбачить", "улов", "мой улов", "продать улов", "продать рыбу", "ящики", "мои ящики",
-  "сапёр", "сапер", "mines", "minesweeper",
+  "сапёр", "сапер", "mines", "minesweeper", "шахта", "в шахту", "моя шахта", "mine", "mining",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
   "создатели", "создатель", "creators", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
@@ -101,6 +102,10 @@ export default {
     }
     await expireDuelSessions(env);
     if (env.shop_db && env.BOT_TOKEN) await expireMinesweeperGames(env);
+    if (env.shop_db && env.BOT_TOKEN) {
+      try { await processMineDrills(env.shop_db); }
+      catch (error) { console.error("Mine drill scheduler failed:", error?.message || "Unknown error"); }
+    }
     if (env.shop_db && env.BOT_TOKEN) {
       try {
         await ensureSchema(env.shop_db);
@@ -687,7 +692,7 @@ async function handleUpdate(update, env) {
   const proactiveCandidate = ["group", "supergroup"].includes(message.chat.type) &&
     !message.from.is_bot && !repliedToMessage && rawText.length >= 12 && !rawText.startsWith("/") &&
     !COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
-    !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !promoInputCandidate &&
+    !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !isMineMessage(rawText) && !promoInputCandidate &&
     !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed;
   if (!COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !promoInputCandidate &&
@@ -745,6 +750,8 @@ async function handleUpdate(update, env) {
     return;
   }
   if (await handlePromoSessionInput(message, message.from, env)) return;
+
+  if (await handleMineMessage(message, env)) return;
 
   if (isFishingMessage(rawText) || command === "рыбалка") {
     await ensureStoreSchema(env.shop_db);
@@ -1540,6 +1547,7 @@ async function dispatchCallbackQuery(query, env) {
     handleChatAICallback,
     (query, env) => handleFishingCallback(query, env, awardAchievement),
     handleMinesweeperCallback,
+    handleMineCallback,
     handleMenuCallback, handleDuelCallback, handleStoreCallback,
   ];
   try {
