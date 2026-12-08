@@ -111,14 +111,22 @@ export function resolveGiftReward(sku, randomValue) {
 export function buildShopBoxesText() {
   const small = GIFT_REWARD_POOLS.small_gift.map(({item}) => itemLabel(item)).join(", ");
   const big = GIFT_REWARD_POOLS.big_gift.map(({item}) => itemLabel(item)).join(", ");
-  return "📦 <b>БОКСЫ И ПОДАРКИ</b>\\n\\n" +
-    "🎁 Маленький подарок — 590🌀\\nВнутри один случайный предмет: " + small + "\\n\\n" +
-    "🎁 Большой подарок — 3 000🌀\\nВнутри один случайный предмет: " + big + "\\n\\n" +
-    "🧱 Железный ящик — 1 500🌀 (3 предмета)\\n" +
-    "🥤 Короб напитков — 2 500🌀 (кофе, чай, лимонад)\\n" +
-    "📦 Таинственный бокс — 8 000🌀 (зеркало, очки, волшебная палочка)\\n" +
-    "🍽️ Комплект еды — 3 500🌀 (шоколад, лимонад, кофе)\\n\\n" +
-    "Подарки не начисляют очки: награда — предмет в инвентарь.";
+  return "📦 <b>БОКСЫ И ПОДАРКИ</b>\n" +
+    "━━━━━━━━━━━━━━━━━━\n\n" +
+    "🎁 <b>Маленький подарок</b> · <b>590🌀</b>\n" +
+    "<i>Один случайный предмет:</i> " + small + "\n\n" +
+    "🎁 <b>Большой подарок</b> · <b>3 000🌀</b>\n" +
+    "<i>Один случайный предмет:</i> " + big + "\n\n" +
+    "🧱 <b>Железный ящик</b> · <b>1 500🌀</b>\n" +
+    "Три предмета: 🧸 медведь, ☕ кофе и 🍫 шоколад\n\n" +
+    "🥤 <b>Короб напитков</b> · <b>2 500🌀</b>\n" +
+    "☕ Кофе · 🍵 Чай · 🥤 Лимонад\n\n" +
+    "📦 <b>Таинственный бокс</b> · <b>8 000🌀</b>\n" +
+    "🪞 Зеркало · 👓 Очки · 🪄 Волшебная палочка\n\n" +
+    "🍽️ <b>Комплект еды</b> · <b>3 500🌀</b>\n" +
+    "🍫 Шоколад · 🥤 Лимонад · ☕ Кофе\n\n" +
+    "━━━━━━━━━━━━━━━━━━\n" +
+    "🎒 Все награды поступают в инвентарь. Очки за открытие не начисляются.";
 }
 
 async function buyBoxProduct(db,userId,sku) {
@@ -143,11 +151,12 @@ async function buyBoxProduct(db,userId,sku) {
       await db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?").bind(product.price,userId).run();
       return {ok:false,message:"Не удалось сохранить награду. Очки возвращены.",page:"boxes"};
     }
-    const rewardLines=rewardItems.map((id,i)=>(i+1)+". "+itemLabel(id)+" → слот "+slots[i]).join("\\n");
+    const rewardLines=rewardItems.map((id,i)=>(i+1)+". "+itemLabel(id)+" → слот "+slots[i]).join("\n");
     return {
       ok:true,
       message:"Покупка завершена.",
-      rewardMessage:(product.type==="gift"?"🎁 <b>"+product.title+" открыт!</b>\\n\\nВыпало:\\n":"📦 <b>"+product.title+"!</b>\\n\\nПолучено:\\n")+rewardLines+"\\n\\n💸 Потрачено: −"+formatNumber(product.price)+"🌀",
+      rewardMessage:(product.type==="gift"?"🎁 <b>"+product.title+" открыт!</b>\n\nВыпало:\n":"📦 <b>"+product.title+"!</b>\n\nПолучено:\n")+rewardLines+"\n\n💸 Потрачено: −"+formatNumber(product.price)+"🌀",
+      rewardAlert:"🎉 Выпало:\n"+rewardItems.map(itemLabel).join("\n"),
       page:"boxes",
     };
   } catch {
@@ -348,27 +357,24 @@ export async function handleStoreCallback(query, env) {
     return true;
   }
 
-  // Acknowledge the callback before D1 reads, purchases, or inventory updates.
-  query._gamebroCallbackAnswered = true;
-  await answerCallback(env.BOT_TOKEN, query.id);
-  await ensureStoreSchema(env.shop_db);
-
+  // Box rewards are displayed in Telegram's on-screen callback alert, not as chat messages.
   const action = parts[1];
+  if (action !== "buy") {
+    query._gamebroCallbackAnswered = true;
+    await answerCallback(env.BOT_TOKEN, query.id);
+  }
+  await ensureStoreSchema(env.shop_db);
   if (action === "page") {
     await showPage(env, chat.id, userId, parts[3] || "shop", query.message.message_id);
     return true;
   }
   if (action === "buy") {
     const result = await buyProduct(env.shop_db, userId, parts[3]);
-    await showPage(env, chat.id, userId, result.page || "shop", query.message.message_id, result.rewardMessage ? "" : result.message);
-    if (result.rewardMessage) {
-      await sendTelegram(env.BOT_TOKEN, "sendMessage", {
-        chat_id: chat.id,
-        text: result.rewardMessage,
-        parse_mode: "HTML",
-        disable_web_page_preview: true,
-      });
+    if (result.rewardAlert) {
+      query._gamebroCallbackAnswered = true;
+      await answerCallback(env.BOT_TOKEN, query.id, result.rewardAlert, true);
     }
+    await showPage(env, chat.id, userId, result.page || "shop", query.message.message_id, result.rewardAlert ? "" : result.message);
     return true;
   }
   if (action === "use") {
