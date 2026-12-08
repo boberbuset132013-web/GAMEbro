@@ -10,7 +10,7 @@ test("small and big gifts only resolve to inventory items, never points", () => 
   const small = new Set(Array.from({length:1000},(_,i)=>resolveGiftReward("small_gift",i/1000)));
   const big = new Set(Array.from({length:1000},(_,i)=>resolveGiftReward("big_gift",i/1000)));
   assert.deepEqual([...small].sort(),["chocolate","coffee","energy","flashka","lemonade"].sort());
-  assert.deepEqual([...big].sort(),["energy","flashka","lemonade","pistol","tea"].sort());
+  assert.deepEqual([...big].sort(),["energy","flashka","glasses","laptop","lemonade","mirror","pistol","wand"].sort());
   assert.throws(()=>resolveGiftReward("small_gift",1),RangeError);
 });
 
