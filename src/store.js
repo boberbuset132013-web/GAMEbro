@@ -73,11 +73,14 @@ const GIFT_REWARD_POOLS = Object.freeze({
     { item: "flashka", weight: 5 },
   ]),
   big_gift: Object.freeze([
-    { item: "tea", weight: 12 },
     { item: "pistol", weight: 10 },
     { item: "lemonade", weight: 12 },
     { item: "flashka", weight: 6 },
     { item: "energy", weight: 8 },
+    { item: "laptop", weight: 10 },
+    { item: "mirror", weight: 12 },
+    { item: "glasses", weight: 12 },
+    { item: "wand", weight: 10 },
   ]),
 });
 
@@ -137,7 +140,8 @@ async function buyBoxProduct(db,userId,sku) {
     const result=await db.batch(statements);
     if(!Number(result[0]?.meta?.changes||0))return {ok:false,message:"Не хватает очков: нужно "+formatNumber(product.price)+"🌀.",page:"boxes"};
     if(rewardItems.some((_,i)=>!Number(result[i+1]?.meta?.changes||0))) {
-      return {ok:false,message:"Не удалось сохранить награду. Покупка отменена.",page:"boxes"};
+      await db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?").bind(product.price,userId).run();
+      return {ok:false,message:"Не удалось сохранить награду. Очки возвращены.",page:"boxes"};
     }
     const rewardLines=rewardItems.map((id,i)=>(i+1)+". "+itemLabel(id)+" → слот "+slots[i]).join("\\n");
     return {
@@ -685,7 +689,8 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
       await db.prepare("UPDATE users SET balance=balance+1000 WHERE telegram_id=?").bind(userId).run();
       return await sendUseResult(env,chatId,fromButton,"🔫 Удачный игровой бросок! Получено +1 000🌀.");
     }
-    return await sendUseResult(env,chatId,fromButton,"🔫 Не повезло в этот раз. Награды нет.");
+    await increaseWorkCooldown(db,userId,5*60);
+    return await sendUseResult(env,chatId,fromButton,"🔫 Не повезло в этот раз. Таймер работы увеличен на 5 минут.");
   }
   if (item === "suspicious_eye") {
     const changed = await db.prepare("UPDATE inventory SET item_id = 'glasses', uses_left = NULL WHERE telegram_id = ? AND slot = ? AND item_id = ?").bind(userId,slot,item).run();
