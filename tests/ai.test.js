@@ -12,6 +12,7 @@ import {
   buildPlayerStateFallback,
   asksAboutOwnPlayerState,
   selectChatAIModels,
+  sanitizeAIResponse,
 } from "../src/ai.js";
 
 test("the model catalog contains 16 unique text-generation models", () => {
@@ -147,4 +148,12 @@ test("fallback never substitutes the current user's private data for another pla
   const state = "Баланс: 1 250🌀.\\nИнвентарь (1 предмет):\\n1. Кофе";
   assert.equal(buildPlayerStateFallback("какой баланс у @another_user?", state), null);
   assert.equal(buildPlayerStateFallback("что у него в инвентаре?", state), null);
+});
+
+
+test("AI response filter blocks unsolicited adult-content promotions with external links", () => {
+  const spam = "👉 Undress girlfriend https://example.invalid/telegram?start=ref_123 🔥 Best AI Porn Gen https://example.invalid/?ref";
+  assert.match(sanitizeAIResponse(spam), /Не буду отправлять рекламные ссылки/);
+  assert.equal(sanitizeAIResponse("Вот полезная статья: https://example.com/guide"), "Вот полезная статья: https://example.com/guide");
+  assert.equal(sanitizeAIResponse("Обсуждение безопасности и приватности в интернете."), "Обсуждение безопасности и приватности в интернете.");
 });
