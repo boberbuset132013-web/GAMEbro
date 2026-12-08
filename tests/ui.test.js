@@ -5,7 +5,7 @@ import { MAIN_MENU_ACTIONS, mainMenuKeyboard, normalizeLegacyCallbackData, chatA
 test("main menu contains only the six requested navigation sections", () => {
   const labels = MAIN_MENU_ACTIONS.map(([label]) => label);
   assert.deepEqual(labels, ["👤 Профиль", "🛒 Магазин", "🎒 Инвентарь", "🏆 Достижения", "📊 Топ игроков", "❔ Помощь"]);
-  assert.equal(labels.some((label) => /работ|дуэл|игр|промокод/i.test(label)), false);
+  assert.deepEqual(MAIN_MENU_ACTIONS.map(([, action]) => action), ["profile", "shop", "inventory", "achievements", "top", "help"]);
 });
 
 test("main menu creates six valid owner-scoped Telegram callback payloads", () => {
