@@ -13,6 +13,7 @@ import {
   asksAboutOwnPlayerState,
   selectChatAIModels,
   sanitizeAIResponse,
+  isReplyToBotMessage,
 } from "../src/ai.js";
 
 test("the model catalog contains 16 unique text-generation models", () => {
@@ -156,4 +157,17 @@ test("AI response filter blocks unsolicited adult-content promotions with extern
   assert.match(sanitizeAIResponse(spam), /Не буду отправлять рекламные ссылки/);
   assert.equal(sanitizeAIResponse("Вот полезная статья: https://example.com/guide"), "Вот полезная статья: https://example.com/guide");
   assert.equal(sanitizeAIResponse("Обсуждение безопасности и приватности в интернете."), "Обсуждение безопасности и приватности в интернете.");
+});
+
+test("group AI is triggered only by replies to this GAMEbro bot", () => {
+  const message = {
+    reply_to_message: { from: { id: 777, is_bot: true, username: "GAMEbroBot" } },
+  };
+  assert.equal(isReplyToBotMessage(message, { id: 777, username: "GAMEbroBot" }), true);
+  assert.equal(isReplyToBotMessage(message, { id: 888, username: "OtherBot" }), false);
+  assert.equal(isReplyToBotMessage({
+    reply_to_message: { from: { id: 123, is_bot: false } },
+  }, { id: 123 }), false);
+  assert.equal(isReplyToBotMessage({ reply_to_message: { from: { id: 777, is_bot: true } } }, null), false);
+  assert.equal(isReplyToBotMessage({ text: "ordinary message" }, { id: 777 }), false);
 });
