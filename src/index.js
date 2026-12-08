@@ -676,22 +676,16 @@ async function handleUpdate(update, env) {
   const aiSettingsCommand = ["настройка бота", "настройки бота", "настройка ии", "настройки ии", "ai_settings"].includes(command);
   const aiEnableCommand = command === "включить ии" || command === "ai_on";
   const aiDisableCommand = command === "выключить ии" || command === "ai_off";
-  const repliedToBot = Boolean(message.reply_to_message?.from?.is_bot);
-  let replyToGamebro = false;
-  if (repliedToBot) {
-    try {
-      replyToGamebro = String(message.reply_to_message.from.id) === await getBotId(env);
-    } catch (error) {
-      console.error("Could not verify Telegram reply target:", error?.message || "Unknown error");
-    }
-  }
-  const aiAddressed = message.chat.type !== "private" &&
-    (/^бот(?:[\s,:!?-]+|$)/i.test(rawText) ||
-     /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
-      /^\/search(?:@\w+)?(?:\s|$)/i.test(rawText) ||
-     replyToGamebro);
+  const repliedToMessage = Boolean(message.reply_to_message);
+  const aiNameMention = /(?:^|\\s)(?:гейм\\s*бро|гей\\s*бро)(?=$|[\\s,:!?—-])/i.test(rawText);
+  const aiAddressed = ["group", "supergroup"].includes(message.chat.type) &&
+    (/^(?:бот|гейм\\s*бро|гей\\s*бро)(?:[\\s,:!?—-]+|$)/i.test(rawText) ||
+     aiNameMention ||
+     /^\\/ai(?:@\\w+)?(?:\\s|$)/i.test(rawText) ||
+     /^\\/search(?:@\\w+)?(?:\\s|$)/i.test(rawText) ||
+     repliedToMessage);
   const proactiveCandidate = ["group", "supergroup"].includes(message.chat.type) &&
-    !message.from.is_bot && !repliedToBot && rawText.length >= 12 && !rawText.startsWith("/") &&
+    !message.from.is_bot && !repliedToMessage && rawText.length >= 12 && !rawText.startsWith("/") &&
     !COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
     !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !promoInputCandidate &&
     !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed;
@@ -817,13 +811,20 @@ async function handleUpdate(update, env) {
 }
 
 export function normalizeCommand(raw) {
-  return raw
+  const command = raw
     .trim()
     .toLowerCase()
-    .replace(/^\/+/, "")
-    .replace(/@\S+$/, "")
+    .replace(/^\\/+/, "")
+    .replace(/@\\S+$/, "")
     .replace(/[.!?]+$/g, "")
     .trim();
+  const aliases = {
+    work: "работать", profile: "профиль", menu: "меню", help: "помощь",
+    cubes: "кубы", fish: "рыбалка", mines: "сапёр", minesweeper: "сапёр",
+    shop: "магазин", inventory: "инвентарь", top: "топ",
+    achievements: "ачивки", creators: "создатели", roulette: "рулетка",
+  };
+  return aliases[command] || command;
 }
 
 async function ensureUser(db, user) {
@@ -1822,11 +1823,11 @@ async function handleGroupAIMessage(message, env, rawText, replyToGamebro = fals
     return;
   }
   const promptText = rawText
-    .replace(/^бот(?:[\s,:!?-]+|$)/i, "")
-    .replace(/^\/ai(?:@\w+)?(?:\s+|$)/i, "")
-    .replace(/^\/search(?:@\w+)?(?:\s+|$)/i, "")
-    .trim() ||
-    (replyToGamebro ? rawText : "");
+    .replace(/^(?:бот|гейм\\s*бро|гей\\s*бро)(?:[\\s,:!?—-]+|$)/i, "")
+    .replace(/(?:^|\\s)(?:гейм\\s*бро|гей\\s*бро)(?=$|[\\s,:!?—-])/ig, " ")
+    .replace(/^\\/ai(?:@\\w+)?(?:\\s+|$)/i, "")
+    .replace(/^\\/search(?:@\\w+)?(?:\\s+|$)/i, "")
+    .trim();
   if (!promptText) return;
 
   const models = selectChatAIModels(settings.model_id, promptText);
