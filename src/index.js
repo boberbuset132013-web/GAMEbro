@@ -10,6 +10,8 @@ import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishi
 import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessage, expireMinesweeperGames } from "./minesweeper.js";
 
 const BOT_VERSION = "1.0.0";
+const BOT_DESCRIPTION = "🤖GAMEbro — бот для веселья в чатах!🥳\n\nВерсия: 1.0.0\n\n📢 Официальный канал: https://t.me/GAMEbro_news";
+const BOT_DESCRIPTION_LANGUAGES = Object.freeze(["ru", "en", "fr", "de"]);
 const CREATOR_USERNAME = "Spamton_BigShot_hahaha";
 let cachedBotUsername = "";
 const WORK_COOLDOWN_MS = 30 * 60 * 1000;
@@ -77,6 +79,13 @@ const COMMANDS = [
 
 export default {
   async scheduled(event, env) {
+    if (env.BOT_TOKEN) {
+      try {
+        await enforceTelegramBotProfile(env.BOT_TOKEN);
+      } catch (error) {
+        console.error("Scheduled Telegram profile protection failed:", error?.message || "Unknown error");
+      }
+    }
     await expireDuelSessions(env);
     if (env.shop_db && env.BOT_TOKEN) await expireMinesweeperGames(env);
     if (env.shop_db && env.BOT_TOKEN) {
@@ -135,6 +144,54 @@ export default {
   },
 };
 
+async function enforceTelegramBotProfile(token) {
+  const methods = [
+    ["setMyDescription", BOT_DESCRIPTION, null],
+    ["setMyShortDescription", BOT_DESCRIPTION, null],
+    ...BOT_DESCRIPTION_LANGUAGES.flatMap((languageCode) => [
+      ["setMyDescription", BOT_DESCRIPTION, languageCode],
+      ["setMyShortDescription", BOT_DESCRIPTION, languageCode],
+    ]),
+  ];
+  const results = [];
+  for (const [method, value, languageCode] of methods) {
+    const payload = method === "setMyDescription"
+      ? { description: value }
+      : { short_description: value };
+    if (languageCode) payload.language_code = languageCode;
+    try {
+      const response = await fetch("https://api.telegram.org/bot" + token + "/" + method, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      results.push({
+        method,
+        language: languageCode || "default",
+        ok: response.ok && result?.ok === true,
+        error: response.ok && result?.ok === true ? null : (result?.description || "Telegram rejected profile update"),
+      });
+    } catch (error) {
+      results.push({
+        method,
+        language: languageCode || "default",
+        ok: false,
+        error: String(error?.message || "Telegram request failed").slice(0, 180),
+      });
+    }
+  }
+  const failed = results.filter((item) => !item.ok);
+  return {
+    ok: failed.length === 0,
+    description: BOT_DESCRIPTION,
+    protectedLanguages: ["default", ...BOT_DESCRIPTION_LANGUAGES],
+    updated: results.length - failed.length,
+    total: results.length,
+    errors: failed,
+  };
+}
+
 async function setupWebhook(request, env) {
   if (!env.BOT_TOKEN || !env.WEBHOOK_SETUP_KEY) {
     return Response.json(
@@ -148,6 +205,7 @@ async function setupWebhook(request, env) {
     return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
+  const profile = await enforceTelegramBotProfile(env.BOT_TOKEN);
   const webhookUrl = new URL("/telegram", request.url).toString();
   const webhookPayload = {
     url: webhookUrl,
@@ -228,6 +286,7 @@ async function setupWebhook(request, env) {
     webhookSet: true,
     commandsSet,
     commandsError,
+    profile,
     registeredCommands: TELEGRAM_BOT_COMMANDS,
     url: infoResult?.result?.url || webhookUrl,
     pending_update_count: infoResult?.result?.pending_update_count ?? null,
@@ -236,6 +295,9 @@ async function setupWebhook(request, env) {
 }
 
 async function healthCheck(env, workerOrigin) {
+  const profile = env.BOT_TOKEN
+    ? await enforceTelegramBotProfile(env.BOT_TOKEN)
+    : { ok: false, error: "BOT_TOKEN is not configured" };
   const webhook = await getWebhookDiagnostics(env, workerOrigin);
   const buttons = getButtonDiagnostics(webhook);
   if (!env.shop_db) {
@@ -254,6 +316,7 @@ async function healthCheck(env, workerOrigin) {
       database: "connected",
       usersTable: "ready",
       playerCount: Number(row?.total || 0),
+      profile,
       webhook,
       buttons,
       commands: COMMANDS,
