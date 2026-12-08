@@ -237,8 +237,7 @@ export function getBiteWindowStatus(cast,now) {
 
 export function isBiteReadyForNotification(cast,now) {
   return Boolean(cast && cast.phase==="waiting" && !cast.biteNotified &&
-    Number(cast.biteAt||0)<=Number(now) && Number(cast.biteUntil||0)>=Number(now) &&
-    cast.chatId && Number(cast.messageId)>0);
+    Number(cast.biteAt||0)<=Number(now) && cast.chatId && Number(cast.messageId)>0);
 }
 
 export function resolvePullTargetClick(pull,position,nextCorrectPos) {
@@ -682,7 +681,7 @@ async function startCast(env,chatId,userId,messageId) {
   }
   if(state.cast) {
     const cast=state.cast;
-    const expired=(cast.phase==="waiting"&&now>Number(cast.biteUntil||0))||
+    const expired=(cast.phase==="waiting"&&cast.biteNotified&&now>Number(cast.biteUntil||0))||
       (cast.phase==="choose_spot"&&now-Number(cast.createdAt||now)>5*60);
     if(expired) {
       state.cast=null;
@@ -985,6 +984,7 @@ export async function processFishingBites(env,limit=100) {
     try { player.pond=JSON.parse(row.pond_json||"{}"); } catch {}
     if(!player.pond || typeof player.pond!=="object" || Array.isArray(player.pond)) player.pond={};
     cast.biteNotified=true;
+    cast.biteUntil=now+BITE_WINDOW_SECONDS;
     if(!await savePlayer(env.shop_db,row.telegram_id,player)) continue;
     player.revision+=1;
     try {
