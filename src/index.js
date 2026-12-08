@@ -2,7 +2,7 @@ import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
 import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
-import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState } from "./ai.js";
+import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState, sanitizeAIResponse } from "./ai.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 import { handleCubesMessage } from "./cubes.js";
 import { handleRouletteMessage } from "./roulette.js";
@@ -1603,7 +1603,7 @@ async function maybeHandleProactiveAIMessage(message, env, rawText) {
         silentProgress: true,
       },
     );
-    const answer = String(generated.answer || "").trim();
+    const answer = sanitizeAIResponse(generated.answer);
     if (!answer || /^\[NO_REPLY\]$/i.test(answer) || answer.length > 900) return false;
     await sendMessage(env.BOT_TOKEN, message.chat.id, escapeHtml(answer), {
       reply_to_message_id: message.message_id,
@@ -1674,7 +1674,7 @@ async function handleGroupAIMessage(message, env, rawText) {
       question: promptText,
       webResults: webSearch?.items || [],
     });
-    const answer = generated.answer;
+    const answer = sanitizeAIResponse(generated.answer);
     const sourceFooter = webSearch?.items?.length
       ? "\n\nИсточники:\n" + webSearch.items.map((item) => item.url).filter(Boolean).join("\n")
       : webSearch?.error ? "\n\nПоиск в интернете не сработал: " + webSearch.error : "";
