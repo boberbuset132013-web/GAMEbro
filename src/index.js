@@ -60,25 +60,25 @@ const GROUP_START_ACTIONS = Object.freeze({
 });
 
 export const TELEGRAM_BOT_COMMANDS = Object.freeze([
-  { command: "start", description: "Запустить GAMEbro" },
-  { command: "help", description: "Список команд" },
-  { command: "menu", description: "Главное меню" },
-  { command: "profile", description: "Мой профиль" },
-  { command: "work", description: "Получить игровые очки" },
-  { command: "cubes", description: "Бесплатная игра в кости" },
-  { command: "fish", description: "Рыбалка и ящики" },
+  { command: "start", description: "Открыть GAMEbro" },
+  { command: "help", description: "Все команды и подсказки" },
+  { command: "menu", description: "Главное меню и разделы" },
+  { command: "profile", description: "Баланс и статистика" },
+  { command: "work", description: "Заработать игровые очки" },
+  { command: "cubes", description: "Бросить кости" },
+  { command: "fish", description: "Рыбалка и снасти" },
   { command: "mines", description: "Сапёр 9×9" },
   { command: "mine", description: "Шахта и добыча ресурсов" },
-  { command: "top", description: "Топ игроков" },
-  { command: "achievements", description: "Достижения" },
-  { command: "creators", description: "Создатели GAMEbro" },
-  { command: "shop", description: "Магазин" },
-  { command: "inventory", description: "Инвентарь" },
+  { command: "top", description: "Рейтинг игроков" },
+  { command: "achievements", description: "Список достижений" },
+  { command: "creators", description: "Команда проекта" },
+  { command: "shop", description: "Магазин и боксы" },
+  { command: "inventory", description: "Мои предметы" },
   { command: "description", description: "Изменить описание профиля" },
-  { command: "ai_settings", description: "Настройки ИИ группы" },
+  { command: "ai_settings", description: "Настройки ИИ этой группы" },
   { command: "ai_on", description: "Включить ИИ группы" },
   { command: "ai_off", description: "Выключить ИИ группы" },
-  { command: "search", description: "Поиск в интернете через ИИ" },
+  { command: "search", description: "Найти информацию через ИИ" },
 ]);
 
 const COMMANDS = [
@@ -2288,31 +2288,45 @@ async function answerMenuCallback(token,callbackId,text="",alert=false) {
 }
 
 async function handleHelp(message,env) {
-  const text="🎮 <b>GAMEbro · КОМАНДЫ</b>\n━━━━━━━━━━━━━━━━\n\n"+
-    "💼 <code>работать</code> — 100–300 базовых очков, бонусы отдельно\n"+
-    "🎲 <code>кубы</code> — ставка 50🌀, выигрыш 200–300🌀\n🎰 <code>рулетка</code> — ставка 50🌀, шанс выигрыша 36%\n"+
-    "🎣 <code>рыбалка</code> — ловить рыбу и улучшать снасти\n"+
-    "💣 <code>сапёр</code> — бесплатная игра 9×9, победа даёт 1 000 очков\n"+
-    "⛏️ <code>шахта</code> — добыча 100 видов ресурсов, кирки, вагонетка и автоматический бур\n"+
-    "🛒 <code>магазин</code> — открыть магазин\n"+
-    "🎒 <code>инвентарь</code> — список предметов\n"+
-    "🧩 <code>использовать предмет N</code> — применить предмет\n"+
-    "↩️ <code>снять перк</code> — снять экипированный перк\n"+
-    "⚔️ <code>дуэль на мечах</code> — дуэль с ботом в личке\n"+
-    "👥 <code>дуэль</code> — вызвать игрока ответом на его сообщение\n"+
-    "📊 <code>дуэль стата</code> — личная статистика дуэлей\n"+
-    "🏆 <code>топ дуэлей</code> — рейтинг чата по победам\n"+
-    "👤 <code>профиль</code> — посмотреть профиль\n"+
-    "🧠 <code>стереть память</code> — удалить все свои воспоминания ИИ во всех чатах\n"+
-    "📝 <code>+описание текст</code> — изменить описание\n"+
-    "🎁 <code>передать очки 100</code> — передать очки ответом на сообщение\n"+
-    "🎁 <code>передать очки 100 @username</code> — передать по username\n"+
-    "🏆 <code>ачивки</code> — список достижений\n"+
-    "🏅 <code>мои ачивки</code> — полученные достижения\n"+
-    "📊 <code>топ</code> — рейтинг игроков";
+  const text =
+    "🎮 <b>GAMEbro · СПРАВОЧНИК КОМАНД</b>\\n" +
+    "━━━━━━━━━━━━━━━━━━━━\\n\\n" +
+    "💰 <b>ЭКОНОМИКА</b>\\n" +
+    "💼 <code>работать</code> — получить 100–300🌀 и бонусы\\n" +
+    "👤 <code>профиль</code> — баланс, статус и статистика\\n" +
+    "🎁 <code>передать очки 100</code> — передать очки ответом на сообщение\\n" +
+    "🎁 <code>передать очки 100 @username</code> — перевод по username\\n" +
+    "📊 <code>топ</code> — рейтинг игроков\\n\\n" +
+    "🛍️ <b>МАГАЗИН И ПРЕДМЕТЫ</b>\\n" +
+    "🛒 <code>магазин</code> — товары, VIP, подарки и боксы\\n" +
+    "🎒 <code>инвентарь</code> — твои предметы\\n" +
+    "🧩 <code>использовать предмет N</code> — применить предмет из слота N\\n" +
+    "↩️ <code>снять перк</code> — снять экипированный перк\\n" +
+    "🎫 <code>промокод</code> — активировать код\\n" +
+    "🎁 <code>промокоды дня</code> — посмотреть ежедневные коды\\n\\n" +
+    "🎮 <b>ИГРЫ</b>\\n" +
+    "🎲 <code>кубы</code> — игра в кости\\n" +
+    "🎰 <code>рулетка</code> — игровая рулетка\\n" +
+    "🎣 <code>рыбалка</code> — ловля рыбы и улучшение снастей\\n" +
+    "💣 <code>сапёр</code> — поле 9×9\\n" +
+    "⛏️ <code>шахта</code> — добыча ресурсов и улучшение инструментов\\n\\n" +
+    "🏆 <b>ДОСТИЖЕНИЯ И ДУЭЛИ</b>\\n" +
+    "🏆 <code>ачивки</code> — список достижений\\n" +
+    "🏅 <code>мои ачивки</code> — уже полученные достижения\\n" +
+    "⚔️ <code>дуэль</code> — вызвать игрока ответом на его сообщение\\n" +
+    "🤖 <code>дуэль на мечах</code> — сразиться с ботом в личном чате\\n" +
+    "📊 <code>дуэль стата</code> — твоя статистика дуэлей\\n" +
+    "🥇 <code>топ дуэлей</code> — рейтинг дуэлей группы\\n\\n" +
+    "⚙️ <b>ПРОФИЛЬ И ИИ</b>\\n" +
+    "📝 <code>+описание текст</code> — изменить описание профиля\\n" +
+    "🧠 <code>стереть память</code> — очистить свои воспоминания ИИ\\n" +
+    "⚙️ <code>настройки бота</code> — настройки ИИ группы (для администраторов)\\n" +
+    "🔎 <code>/search запрос</code> — поиск информации через ИИ\\n\\n" +
+    "━━━━━━━━━━━━━━━━━━━━\\n" +
+    "💡 Напиши <code>меню</code>, чтобы открыть навигацию с кнопками.";
   const keyboard = message.chat.type === "private" ? mainMenuKeyboard(message.from.id) : {};
   if (message.chat.type !== "private") {
-    await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,text + "\n\n📩 Личные разделы: открой личный чат с ботом через /start.",keyboard);
+    await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,text + "\\n\\n📩 Личные разделы доступны после запуска бота через /start.",keyboard);
   } else {
     await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,text,keyboard);
   }
