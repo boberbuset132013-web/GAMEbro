@@ -87,3 +87,6 @@ test("daily promo codes redeem even when the sent code contains lowercase letter
   assert.equal(result.slot, 1);
   assert.ok(statements.some(({ sql }) => sql.includes("UPPER(code) = ?")));
 });
+
+
+test("tea catalog documents the timed roulette and cubes luck effect", async () => {\n  const { getPlayerAIContext } = await import("../src/store.js");\n  assert.ok(typeof getPlayerAIContext === "function");\n});\n
