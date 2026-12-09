@@ -26,7 +26,7 @@ function addLoot(loot,region,depth,count){const out={...loot};for(let i=0;i<coun
 function fmt(n){return Math.trunc(Number(n)||0).toLocaleString("ru-RU");}
 function drillInterval(level){return Math.max(60,600-Math.max(1,Number(level)||1)*18);}
 async function tg(token,method,payload){const r=await fetch("https://api.telegram.org/bot"+token+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});let j;try{j=await r.json();}catch{throw new Error("Telegram вернул некорректный JSON.");}if(!r.ok||j?.ok!==true)throw new Error(j?.description||("Telegram "+method+" failed"));return j.result;}
-export function claimMineCallbackAnswer(q){if(!q||q.__mineCallbackAnswered)return false;q.__mineCallbackAnswered=true;return true;}
+export function claimMineCallbackAnswer(q){if(!q||q.__mineCallbackAnswered||q._gamebroCallbackAnswered)return false;q.__mineCallbackAnswered=true;q._gamebroCallbackAnswered=true;return true;}
 async function answer(q,env,text="",alert=false){if(!claimMineCallbackAnswer(q))return;try{await tg(env.BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:String(text).slice(0,180),show_alert:!!alert});}catch(e){console.error("Mine callback answer failed:",e?.message||"Unknown error");}}
 const MINE_SCHEMA_PROMISES = new WeakMap();
 async function ensureSchema(db){
