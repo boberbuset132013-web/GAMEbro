@@ -11,7 +11,7 @@ export function isCubesMessage(text) {
   return ["кубы", "кубики", "cubes", "/cubes"].includes(value);
 }
 
-export function resolveCubesRoll(dice, reward = 0, luckBoost = false, bonusRoll = 1) {
+export function resolveCubesRoll(dice, reward = 0, luckBoost = false, bonusRoll = 0.999999999) {
   if (!Array.isArray(dice) || dice.length !== 3 ||
       dice.some((value) => !Number.isInteger(value) || value < 1 || value > 6)) {
     throw new TypeError("Three dice values from 1 to 6 are required.");
@@ -24,7 +24,7 @@ export function resolveCubesRoll(dice, reward = 0, luckBoost = false, bonusRoll 
   if (won && (!Number.isInteger(reward) || reward < CUBES_REWARD_MIN || reward > CUBES_REWARD_MAX)) {
     throw new RangeError("Winning reward must be between 200 and 300.");
   }
-  return { dice: [...dice], total, won, reward: won ? reward : 0, luckWin };
+  return { dice: [...dice], total, won, reward: won ? reward : 0, ...(luckWin ? { luckWin: true } : {}) };
 }
 
 export async function handleCubesMessage(message, env) {
