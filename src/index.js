@@ -3,6 +3,7 @@ import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStore
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
 import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState, sanitizeAIResponse, isReplyToBotMessage } from "./ai.js";
+import { getGamebroKnowledge } from "./ai-guide.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 import { handleCubesMessage } from "./cubes.js";
 import { handleRouletteMessage } from "./roulette.js";
@@ -1940,8 +1941,12 @@ async function handleGroupAIMessage(message, env, rawText) {
     }));
     const stateFallback = buildPlayerStateFallback(promptText, playerState) ||
       (asksOwnGameState ? "Не удалось прочитать игровые данные из базы. Я не буду угадывать баланс, предметы или эффекты; попробуй повторить запрос позже." : null);
+    const knowledgeFallback = getGamebroKnowledge(promptText, 3);
+    const fallbackAnswer = stateFallback ||
+      (knowledgeFallback ? "По справке GAMEbro:\n" + knowledgeFallback : null) ||
+      "ИИ временно не смог ответить: все доступные модели завершились ошибкой. Попробуй ещё раз позже.";
     await sendMessage(env.BOT_TOKEN, message.chat.id,
-      senderTag + "\n" + escapeHtml(stateFallback || "ИИ временно не смог ответить: все доступные модели завершились ошибкой. Попробуй ещё раз позже."));
+      senderTag + "\n" + escapeHtml(fallbackAnswer));
   }
 }
 
