@@ -176,6 +176,12 @@ export function sanitizeAIResponse(value) {
  */
 export function isReplyToBotMessage(message, botIdentity) {
   const sender = message?.reply_to_message?.from;
-  if (!sender?.is_bot || !sender.id || !botIdentity?.id) return false;
-  return String(sender.id) === String(botIdentity.id);
+  const senderId = String(sender?.id || "");
+  const botId = String(botIdentity?.id || "");
+  const senderUsername = String(sender?.username || "").replace(/^@/, "").toLowerCase();
+  const botUsername = String(botIdentity?.username || "").replace(/^@/, "").toLowerCase();
+
+  // Fail closed: both Telegram ID and username must identify this exact bot.
+  if (!sender?.is_bot || !senderId || !botId || !senderUsername || !botUsername) return false;
+  return senderId === botId && senderUsername === botUsername;
 }
