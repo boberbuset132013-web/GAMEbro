@@ -26,7 +26,7 @@ const CATALOG = {
   // Обычные предметы из переданного items.py. Эффекты старого бота здесь не предполагаются.
   bear: { emoji: "🧸", title: "Плюшевый медведь" },
   coffee: { emoji: "☕", title: "Кофе" },
-  tea: { emoji: "🍵", title: "Чай с щепоткой везения" },
+  tea: { emoji: "🍵", title: "Чай с щепоткой везения", description: "+15% к шансу победы в рулетке и кубах на 10 минут" },
   chocolate: { emoji: "🍫", title: "Шоколад" },
   lemonade: { emoji: "🥤", title: "Лимонад" },
   coin: { emoji: "🪙", title: "Монета удачи" },
@@ -222,7 +222,8 @@ async function initializeStoreSchema(db) {
     ["chef_buff_until", "INTEGER NOT NULL DEFAULT 0"],
     ["work_bonus_until", "INTEGER NOT NULL DEFAULT 0"], ["work_bonus_amount", "INTEGER NOT NULL DEFAULT 0"],
     ["work_flat_until", "INTEGER NOT NULL DEFAULT 0"], ["work_flat_amount", "INTEGER NOT NULL DEFAULT 0"],
-    ["shop_discount_until", "INTEGER NOT NULL DEFAULT 0"], ["shop_discount_pct", "INTEGER NOT NULL DEFAULT 0"],
+    ["shop_discount_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["luck_until", "INTEGER NOT NULL DEFAULT 0"], ["shop_discount_pct", "INTEGER NOT NULL DEFAULT 0"],
   ];
   for (const [name, definition] of effectColumns) {
     if (!userColumns.has(name)) await db.prepare("ALTER TABLE users ADD COLUMN " + name + " " + definition).run();
@@ -690,6 +691,11 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   if (["beer","pills_jar","dice_of_fate","crystal_ball","chaos_potion","small_gift_box","big_gift_box","mystery_box","iron_box","drinks_box","dimentor_food_set"].includes(item)) {
     return await replyUseError(env,chatId,fromButton,"Этот старый предмет больше не поддерживается и не будет израсходован.");
   }
+  if (item === "tea") {
+    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Чай уже использован.");
+    await db.prepare("UPDATE users SET luck_until=MAX(luck_until,?)+600 WHERE telegram_id=?").bind(now,userId).run();
+    return await sendUseResult(env,chatId,fromButton,"🍵 Чай активирован: +15% к шансу победы в рулетке и кубах на 10 минут.");
+  }
   if (item === "pistol") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Пистолет уже использован.");
     const won=Math.random()<0.5;
@@ -775,7 +781,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     await db.prepare("INSERT OR REPLACE INTO app_state (key,value) VALUES (?,?)").bind(key,JSON.stringify({expiresAt:now+300})).run();
     return await sendUseResult(env,chatId,fromButton,"🪞 Зеркальная сущность появилась. Напиши два разных номера слотов через пробел (например: 3 7). У тебя 5 минут. Для отмены напиши «отмена».");
   }
-  if (item === "bear" || item === "heart" || item === "tea" || item === "coin" || item === "clover") {
+  if (item === "bear" || item === "heart" || item === "coin" || item === "clover") {
     return await replyUseError(env,chatId,fromButton,"Эффект этого предмета был связан с удалёнными режимами старого бота. Предмет сохранён.");
   }
   if (EDIBLE_ITEMS.has(item)) {
@@ -883,7 +889,7 @@ async function hasOwnedPerk(db, userId, perkId) {
 async function getStoreUser(db, userId) {
   const user = await db.prepare(
     "SELECT telegram_id, balance, gold, gold_bits, equipped_item, vip_permanent, vip_until, " +
-    "blue_check, backpack_until, rubber_band_until, chef_buff_until, work_bonus_until, work_bonus_amount, " +
+    "blue_check, backpack_until, rubber_band_until, chef_buff_until, luck_until, work_bonus_until, work_bonus_amount, " +
     "work_flat_until, work_flat_amount, shop_discount_until, shop_discount_pct FROM users WHERE telegram_id = ?",
   ).bind(userId).first();
   if (!user) throw new Error("Player profile does not exist.");
@@ -950,6 +956,7 @@ export async function getPlayerAIContext(db, userId) {
   if (Number(user.backpack_until || 0) > now) effects.push("Дополнительные слоты рюкзака: ещё " + remaining(user.backpack_until));
   if (Number(user.rubber_band_until || 0) > now) effects.push("Резинка: активна ещё " + remaining(user.rubber_band_until));
   if (Number(user.chef_buff_until || 0) > now) effects.push("Усиление повара: +15% к выплате за работу, ещё " + remaining(user.chef_buff_until));
+  if (Number(user.luck_until || 0) > now) effects.push("Чай с щепоткой везения: +15% к шансу победы в рулетке и кубах, ещё " + remaining(user.luck_until));
   if (Number(user.work_bonus_until || 0) > now) effects.push("Временный бонус к работе: +" + Number(user.work_bonus_amount || 0) + "🌀, ещё " + remaining(user.work_bonus_until));
   if (Number(user.work_flat_until || 0) > now) effects.push("Фиксированная прибавка к работе: +" + Number(user.work_flat_amount || 0) + "🌀, ещё " + remaining(user.work_flat_until));
   if (Number(user.shop_discount_until || 0) > now) effects.push("Скидка магазина: " + Number(user.shop_discount_pct || 0) + "%, ещё " + remaining(user.shop_discount_until));
