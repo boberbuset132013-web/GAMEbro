@@ -717,16 +717,19 @@ async function handleUpdate(update, env) {
       console.error("GAMEbro reply identity check failed:", error?.message || "Unknown error");
     }
   }
-  const aiNameMention = /(?:^|\s)(?:гейм\s*бро|гей\s*бро)(?=$|[\s,:!?—-])/i.test(rawText);
+  const explicitAIAddress = /^(?:бот|гейм\s*бро|гей\s*бро)(?:[\s,:!?—-]+|$)/i.test(rawText) ||
+    /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
+    /^\/search(?:@\w+)?(?:\s|$)/i.test(rawText);
   const aiAddressed = ["group", "supergroup"].includes(message.chat.type) &&
-    (/^(?:бот|гейм\s*бро|гей\s*бро)(?:[\s,:!?—-]+|$)/i.test(rawText) ||
-     aiNameMention ||
-     /^\/ai(?:@\w+)?(?:\s|$)/i.test(rawText) ||
-     /^\/search(?:@\w+)?(?:\s|$)/i.test(rawText) ||
+    (explicitAIAddress ||
      (repliedToGamebro && !COMMANDS.includes(command) &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) &&
       !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) &&
       !isMineMessage(rawText)));
+  // A reply to another participant or another bot is never an implicit AI request.
+  // The user must explicitly address GAMEbro in the message in that case.
+  if (["group", "supergroup"].includes(message.chat.type) &&
+      repliedToMessage && !repliedToGamebro && !explicitAIAddress) return;
   const proactiveCandidate = ["group", "supergroup"].includes(message.chat.type) &&
     !message.from.is_bot && !repliedToMessage && rawText.length >= 12 && !rawText.startsWith("/") &&
     !COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
