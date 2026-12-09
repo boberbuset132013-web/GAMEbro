@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CUBES_COST, isCubesMessage, resolveCubesRoll } from "../src/cubes.js";
+import { CUBES_COST, CUBES_BASE_WIN_PROBABILITY, CUBES_LUCK_EXTRA_CHANCE, isCubesMessage, resolveCubesRoll } from "../src/cubes.js";
 
 test("cube game costs exactly 50 points per roll", () => {
   assert.equal(CUBES_COST, 50);
@@ -29,3 +29,6 @@ test("cube resolver validates dice and winning reward", () => {
   assert.throws(() => resolveCubesRoll([6, 6, 6], 301), RangeError);
   assert.throws(() => resolveCubesRoll([6, 6, 6], 199), RangeError);
 });
+
+
+test("luck tea increases the cube win probability by 15 percent relative", () => {\n  assert.equal(CUBES_BASE_WIN_PROBABILITY, 56 / 216);\n  assert.ok(Math.abs((CUBES_BASE_WIN_PROBABILITY + (1 - CUBES_BASE_WIN_PROBABILITY) * CUBES_LUCK_EXTRA_CHANCE) / CUBES_BASE_WIN_PROBABILITY - 1.15) < 1e-12);\n  assert.equal(resolveCubesRoll([6, 6, 6], 250, true, 0).won, true);\n  assert.equal(resolveCubesRoll([6, 6, 6], 250, true, 0).luckWin, undefined);\n  assert.equal(resolveCubesRoll([6, 6, 6], 250, true, 0.99).won, true);\n  assert.equal(resolveCubesRoll([1, 1, 1], 250, true, 0).won, true);\n  assert.equal(resolveCubesRoll([1, 1, 1], 250, true, 0.99).won, false);\n});\n
