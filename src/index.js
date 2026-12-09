@@ -727,20 +727,11 @@ async function handleUpdate(update, env) {
       !isStoreMessage(rawText) && !isDuelMessage(rawText) &&
       !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) &&
       !isMineMessage(rawText)));
-  const proactiveCandidate = ["group", "supergroup"].includes(message.chat.type) &&
-    !message.from.is_bot && !repliedToMessage && rawText.length >= 12 && !rawText.startsWith("/") &&
-    !COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
-    !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !isMineMessage(rawText) && !promoInputCandidate &&
-    !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed;
   if (!COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !isMineMessage(rawText) && !promoInputCandidate &&
-      !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed && !proactiveCandidate) return;
+      !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed) return;
   await ensureSchema(env.shop_db);
   const actionMessage = rawText.startsWith("/") ? { ...message, text: command } : message;
-  if (proactiveCandidate) {
-    await maybeHandleProactiveAIMessage(message, env, rawText);
-    return;
-  }
   await ensureUser(env.shop_db, message.from);
 
   if (command === "стереть память") {
