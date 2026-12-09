@@ -167,7 +167,12 @@ test("group AI is triggered only by replies to this GAMEbro bot", () => {
     reply_to_message: { from: { id: 777, is_bot: true, username: "GAMEbroBot" } },
   };
   assert.equal(isReplyToBotMessage(message, { id: 777, username: "GAMEbroBot" }), true);
+  assert.equal(isReplyToBotMessage(message, { id: 777, username: "DifferentBot" }), false);
   assert.equal(isReplyToBotMessage(message, { id: 888, username: "OtherBot" }), false);
+  assert.equal(isReplyToBotMessage(message, { id: 777, username: "@gamebrobot" }), true);
+  assert.equal(isReplyToBotMessage({
+    reply_to_message: { from: { id: 777, is_bot: true } },
+  }, { id: 777, username: "GAMEbroBot" }), false);
   assert.equal(isReplyToBotMessage({
     reply_to_message: { from: { id: 123, is_bot: false } },
   }, { id: 123 }), false);
