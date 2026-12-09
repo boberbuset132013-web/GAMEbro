@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MINE_LOOT, PICKAXES, isMineMessage, randomOtherDiamondCell, lootValue } from "../src/mining.js";
+import { MINE_LOOT, PICKAXES, isMineMessage, randomOtherDiamondCell, lootValue, claimMineCallbackAnswer } from "../src/mining.js";
 import { CHAT_AI_MODELS, buildGamebroSystemPrompt } from "../src/ai.js";
 
 test("mine has exactly 100 unique loot types split across three locations", () => {
@@ -34,6 +34,13 @@ test("AI system prompt does not address the account as creator", () => {
   });
   assert.doesNotMatch(prompt, /Текущий собеседник — создатель/i);
   assert.match(prompt, /Не называй собеседника создателем/i);
+});
+
+test("each mine callback is acknowledged at most once", () => {
+  const callback = { id: "callback-1" };
+  assert.equal(claimMineCallbackAnswer(callback), true);
+  assert.equal(claimMineCallbackAnswer(callback), false);
+  assert.equal(claimMineCallbackAnswer({ id: "callback-2" }), true);
 });
 
 test("the diamond always moves to a different cell after a successful hit", () => {
