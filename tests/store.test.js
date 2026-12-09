@@ -17,8 +17,8 @@ test("small and big gifts only resolve to inventory items, never points", () => 
 test("gift catalog describes item drops and never promises point payouts", () => {
   const text=buildShopBoxesText();
   assert.match(text,/БОКСЫ И ПОДАРКИ/);
-  assert.match(text,/<b>Маленький подарок<\\/b> · <b>590🌀<\\/b>/);
-  assert.match(text,/<b>Большой подарок<\\/b> · <b>3 000🌀<\\/b>/);
+  assert.ok(text.includes("<b>Маленький подарок</b> · <b>590🌀</b>"));
+  assert.ok(text.includes("<b>Большой подарок</b> · <b>3 000🌀</b>"));
   assert.match(text,/Пистолет/);
   assert.match(text,/Очки за открытие не начисляются/);
   assert.doesNotMatch(text,/\+700|\+4 500|гарантированно/);
