@@ -39,6 +39,8 @@ test("AI system prompt does not address the account as creator", () => {
 test("each mine callback is acknowledged at most once", () => {
   const callback = { id: "callback-1" };
   assert.equal(claimMineCallbackAnswer(callback), true);
+  assert.equal(callback._gamebroCallbackAnswered, true);
+  assert.equal(callback.__mineCallbackAnswered, true);
   assert.equal(claimMineCallbackAnswer(callback), false);
   assert.equal(claimMineCallbackAnswer({ id: "callback-2" }), true);
 });
