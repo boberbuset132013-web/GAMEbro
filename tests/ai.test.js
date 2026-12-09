@@ -125,6 +125,9 @@ test("runtime FAQ contains 500 to 1000 lines and retrieves VIP and feature guida
   assert.match(getGamebroKnowledge("чем голда отличается от очков"), /отдельная валюта/);
   assert.match(getGamebroKnowledge("сколько стоит одна голда"), /10000/);
   assert.match(getGamebroKnowledge("что есть в боте"), /профиль и баланс/);
+  assert.match(getGamebroKnowledge("расскажи про шахты"), /три локациями/);
+  assert.match(getGamebroKnowledge("что происходит в шахтах?"), /три локациями/);
+  assert.match(getGamebroKnowledge("как играть в шахту"), /ищи 💎 среди пяти клеток/);
 });
 
 test("AI persona and proactive settings callbacks are validated", () => {
