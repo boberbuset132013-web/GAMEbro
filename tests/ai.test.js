@@ -13,6 +13,7 @@ import {
   asksAboutOwnPlayerState,
   selectChatAIModels,
   sanitizeAIResponse,
+  isReplyToBotMessage,
 } from "../src/ai.js";
 
 test("the model catalog contains 16 unique text-generation models", () => {
@@ -52,15 +53,19 @@ test("model prompt identifies the assistant and rejects blind agreement", () => 
 });
 
 
-test("AI knows the creator identity and recognizes the creator when addressed by username", () => {
+test("AI receives the creator username as ordinary user context without exposing creator status", () => {
   const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0], { username: "@Spamton_BigShot_hahaha", telegramId: "123" });
-  assert.match(prompt, /Создатель GAMEbro: @Spamton_BigShot_hahaha/);
-  assert.match(prompt, /Текущий собеседник — создатель GAMEbro/);
+  assert.match(prompt, /username — @Spamton_BigShot_hahaha/);
+  assert.match(prompt, /Не называй собеседника создателем, владельцем или администратором/);
+  assert.doesNotMatch(prompt, /Создатель GAMEbro: @Spamton_BigShot_hahaha/);
+  assert.doesNotMatch(prompt, /Текущий собеседник — создатель GAMEbro/);
 });
 
 test("AI does not label unrelated users as the creator", () => {
   const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0], { username: "another_user", telegramId: "456" });
-  assert.match(prompt, /Не называй текущего собеседника создателем/);
+  assert.match(prompt, /username — @another_user/);
+  assert.match(prompt, /Не называй собеседника создателем, владельцем или администратором/);
+  assert.doesNotMatch(prompt, /Создатель GAMEbro:/);
 });
 
 
@@ -124,6 +129,9 @@ test("runtime FAQ contains 500 to 1000 lines and retrieves VIP and feature guida
   assert.match(getGamebroKnowledge("чем голда отличается от очков"), /отдельная валюта/);
   assert.match(getGamebroKnowledge("сколько стоит одна голда"), /10000/);
   assert.match(getGamebroKnowledge("что есть в боте"), /профиль и баланс/);
+  assert.match(getGamebroKnowledge("расскажи про шахты"), /тремя локациями/);
+  assert.match(getGamebroKnowledge("что происходит в шахтах?"), /тремя локациями/);
+  assert.match(getGamebroKnowledge("как играть в шахту"), /ищи 💎 среди пяти клеток/);
 });
 
 test("AI persona and proactive settings callbacks are validated", () => {
@@ -156,4 +164,22 @@ test("AI response filter blocks unsolicited adult-content promotions with extern
   assert.match(sanitizeAIResponse(spam), /Не буду отправлять рекламные ссылки/);
   assert.equal(sanitizeAIResponse("Вот полезная статья: https://example.com/guide"), "Вот полезная статья: https://example.com/guide");
   assert.equal(sanitizeAIResponse("Обсуждение безопасности и приватности в интернете."), "Обсуждение безопасности и приватности в интернете.");
+});
+
+test("group AI is triggered only by replies to this GAMEbro bot", () => {
+  const message = {
+    reply_to_message: { from: { id: 777, is_bot: true, username: "GAMEbroBot" } },
+  };
+  assert.equal(isReplyToBotMessage(message, { id: 777, username: "GAMEbroBot" }), true);
+  assert.equal(isReplyToBotMessage(message, { id: 777, username: "DifferentBot" }), false);
+  assert.equal(isReplyToBotMessage(message, { id: 888, username: "OtherBot" }), false);
+  assert.equal(isReplyToBotMessage(message, { id: 777, username: "@gamebrobot" }), true);
+  assert.equal(isReplyToBotMessage({
+    reply_to_message: { from: { id: 777, is_bot: true } },
+  }, { id: 777, username: "GAMEbroBot" }), false);
+  assert.equal(isReplyToBotMessage({
+    reply_to_message: { from: { id: 123, is_bot: false } },
+  }, { id: 123 }), false);
+  assert.equal(isReplyToBotMessage({ reply_to_message: { from: { id: 777, is_bot: true } } }, null), false);
+  assert.equal(isReplyToBotMessage({ text: "ordinary message" }, { id: 777 }), false);
 });
