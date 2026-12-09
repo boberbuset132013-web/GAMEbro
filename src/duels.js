@@ -191,7 +191,10 @@ async function handleInviteCallback(query, env) {
     return;
   }
 
-  if (await findBusyPlayer(env.shop_db, invite.from_id) || await findBusyPlayer(env.shop_db, invite.to_id)) {
+  // Ignore this invitation itself: it is still pending until acceptance is claimed.
+  // Other pending invitations and active sessions must continue to block the players.
+  if (await findBusyPlayer(env.shop_db, invite.from_id, inviteId) ||
+      await findBusyPlayer(env.shop_db, invite.to_id, inviteId)) {
     await answerCallback(env.BOT_TOKEN, query.id, "Один из игроков уже занят.", true);
     return;
   }
@@ -536,15 +539,29 @@ async function sendTop(env, chatId, messageId=null, userId="") {
     userId ? duelNavigationKeyboard(userId) : null);
 }
 
-async function findBusyPlayer(db, userId) {
+export async function findBusyPlayer(db, userId, excludeInviteId = null) {
   const active = await db.prepare(
     "SELECT 1 AS found FROM duel_sessions WHERE status = 'active' AND (p1_id = ? OR p2_id = ?) LIMIT 1",
   ).bind(String(userId), String(userId)).first();
   if (active) return true;
-  const invite = await db.prepare(
+
+  const exclusion = excludeInviteId ? " AND invite_id != ?" : "";
+  const statement =
     "SELECT 1 AS found FROM duel_invites WHERE status = 'pending' AND expires_at > ? " +
-    "AND (from_id = ? OR to_id = ?) LIMIT 1",
-  ).bind(Math.floor(Date.now() / 1000), String(userId), String(userId)).first();
+    "AND (from_id = ? OR to_id = ?)" + exclusion + " LIMIT 1";
+  const query = db.prepare(statement);
+  const invite = excludeInviteId
+    ? await query.bind(
+        Math.floor(Date.now() / 1000),
+        String(userId),
+        String(userId),
+        String(excludeInviteId),
+      ).first()
+    : await query.bind(
+        Math.floor(Date.now() / 1000),
+        String(userId),
+        String(userId),
+      ).first();
   return Boolean(invite);
 }
 
