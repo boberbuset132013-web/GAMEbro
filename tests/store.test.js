@@ -17,12 +17,12 @@ test("small and big gifts only resolve to inventory items, never points", () => 
 test("gift catalog describes item drops and never promises point payouts", () => {
   const text=buildShopBoxesText();
   assert.match(text,/БОКСЫ И ПОДАРКИ/);
-  assert.match(text,/Маленький подарок — 590🌀/);
-  assert.match(text,/Большой подарок — 3 000🌀/);
+  assert.match(text,/<b>Маленький подарок<\\/b> · <b>590🌀<\\/b>/);
+  assert.match(text,/<b>Большой подарок<\\/b> · <b>3 000🌀<\\/b>/);
   assert.match(text,/Пистолет/);
-  assert.match(text,/Подарки не начисляют очки/);
+  assert.match(text,/Очки за открытие не начисляются/);
   assert.doesNotMatch(text,/\+700|\+4 500|гарантированно/);
-  for(const expected of ["Железный ящик — 1 500🌀","Короб напитков — 2 500🌀","Таинственный бокс — 8 000🌀","Комплект еды — 3 500🌀"]) {
+  for(const expected of ["Железный ящик","1 500🌀","Короб напитков","2 500🌀","Таинственный бокс","8 000🌀","Комплект еды","3 500🌀"]) {
     assert.ok(text.includes(expected),"missing catalog content: "+expected);
   }
 });
