@@ -75,6 +75,7 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
   { command: "creators", description: "Команда проекта" },
   { command: "shop", description: "Магазин и боксы" },
   { command: "inventory", description: "Мои предметы" },
+  { command: "duel", description: "Вызвать игрока на дуэль" },
   { command: "description", description: "Изменить описание профиля" },
   { command: "ai_settings", description: "Настройки ИИ этой группы" },
   { command: "ai_on", description: "Включить ИИ группы" },
@@ -863,7 +864,7 @@ export function normalizeCommand(raw) {
     work: "работать", profile: "профиль", menu: "меню", help: "помощь",
     cubes: "кубы", fish: "рыбалка", mines: "сапёр", minesweeper: "сапёр", mine: "шахта", mining: "шахта",
     shop: "магазин", inventory: "инвентарь", top: "топ",
-    achievements: "ачивки", creators: "создатели", roulette: "рулетка",
+    achievements: "ачивки", creators: "создатели", roulette: "рулетка", duel: "дуэль",
   };
   return aliases[command] || command;
 }
