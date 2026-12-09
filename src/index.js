@@ -2010,7 +2010,7 @@ export function parseBingRssResults(xml) {
   const results = [];
   const itemPattern = /<item\\b[^>]*>([\\s\\S]*?)<\\/item>/gi;
   const readTag = (item, tag) => {
-    const match = item.match(new RegExp("<" + tag + "(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)<\\\\/" + tag + ">", "i"));
+    const match = item.match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
     if (!match) return "";
     const raw = match[1].replace(/^<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>$/, "$1");
     return decodeSearchHtml(raw.replace(/<[^>]*>/g, " "));
