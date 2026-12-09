@@ -87,12 +87,12 @@ test("baitless cast takes three times longer before reductions", () => {
   assert.equal(calculateBiteWait({baitLevel:1,baitCount:10,random:()=>0}), 10);
 });
 
-test("pull force starts draining after three seconds and then every 1.5 seconds", () => {
+test("pull force starts draining after two seconds and then every 1.5 seconds", () => {
   const pull = {startedAtMs:100000,force:10,drain:2,drainedTicks:0};
-  assert.deepEqual(getPullDrain(pull,101499), {force:10,drainedTicks:0});
-  assert.deepEqual(getPullDrain(pull,101500), {force:8,drainedTicks:1});
-  assert.deepEqual(getPullDrain({...pull,startedAtMs:100000,drainedTicks:1,force:8},103000), {force:6,drainedTicks:2});
-  assert.deepEqual(getPullDrain({...pull,startedAtMs:100000,drainedTicks:2,force:6},104500), {force:4,drainedTicks:3});
+  assert.deepEqual(getPullDrain(pull,101999), {force:10,drainedTicks:0});
+  assert.deepEqual(getPullDrain(pull,102000), {force:8,drainedTicks:1});
+  assert.deepEqual(getPullDrain({...pull,startedAtMs:100000,drainedTicks:1,force:8},103500), {force:6,drainedTicks:2});
+  assert.deepEqual(getPullDrain({...pull,startedAtMs:100000,drainedTicks:2,force:6},105000), {force:4,drainedTicks:3});
 });
 
 test("fishing messages include fishing, catch, selling and pending-item commands", () => {
@@ -102,11 +102,11 @@ test("fishing messages include fishing, catch, selling and pending-item commands
   assert.equal(isFishingMessage("магазин"), false);
 });
 
-test("pull force starts draining exactly 1.5 seconds after the minigame begins", () => {
+test("pull force starts draining exactly two seconds after the minigame begins", () => {
   const startedAtMs = 50000;
   const pull = {startedAtMs,force:10,drain:1,drainedTicks:0};
-  assert.equal(getPullDrain(pull,startedAtMs+1499).force,10);
-  assert.equal(getPullDrain(pull,startedAtMs+1500).force,9);
+  assert.equal(getPullDrain(pull,startedAtMs+1999).force,10);
+  assert.equal(getPullDrain(pull,startedAtMs+2000).force,9);
 });
 
 test("fishing item IDs display their actual crate and boost names", () => {
