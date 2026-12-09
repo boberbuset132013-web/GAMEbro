@@ -5,7 +5,7 @@ const BITE_MIN_SECONDS = 10;
 const BITE_MAX_SECONDS = 40;
 const BITE_WINDOW_SECONDS = 120;
 const CAST_COOLDOWN_SECONDS = 15;
-const PULL_FIRST_DELAY_MS = 1500;
+const PULL_FIRST_DELAY_MS = 2000;
 const PULL_TICK_MS = 1500;
 const BASE_SLOTS = 20;
 const VIP_EXTRA_SLOTS = 10;
@@ -812,7 +812,7 @@ function pullText(pull,notice="") {
   const title=pull.kind==="box"?"📦 Ящик":(pull.fish?pull.fish[0]+" Что-то на крючке":"🐟 Рыба");
   return "🎣 <b>ТЯНИ!</b>\n\n"+title+"\n\n📊 ["+bar+"] "+pull.force+"/"+pull.target+
     "\n💪 +"+pull.power+" за точное нажатие · 📉 −"+pull.drain+" за тик\n\n"+
-    "Нажимай кнопку с 🎯. Рыба начинает забирать силу через 1,5 секунды, затем сила убывает каждые 1,5 секунды."+(notice?"\n\n"+notice:"");
+    "Нажимай кнопку с 🎯. Сила тяги начинает убывать через 2 секунды после начала вываживания, затем уменьшается каждые 1,5 секунды."+(notice?"\n\n"+notice:"");
 }
 async function showPull(env,chatId,userId,pull,messageId,notice="") {
   return await sendText(env,chatId,pullText(pull,notice),pullKeyboard(userId,pull),messageId);
