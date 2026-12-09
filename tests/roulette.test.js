@@ -22,3 +22,6 @@ test("roulette applies separate win and loss cooldowns",()=>{
   assert.equal(resolveRouletteRoll(0.9,400).cooldown,ROULETTE_LOSS_COOLDOWN_SECONDS);
   assert.equal(resolveRouletteRoll(0.9,400).reward,0);
 });
+
+
+test("luck tea increases roulette win chance by 15 percent relative",()=>{\n  assert.equal(resolveRouletteRoll(0.413,500,true).won,true);\n  assert.equal(resolveRouletteRoll(0.414,500,true).won,false);\n  assert.equal(resolveRouletteRoll(0.36,500,false).won,false);\n});\n
