@@ -53,15 +53,19 @@ test("model prompt identifies the assistant and rejects blind agreement", () => 
 });
 
 
-test("AI knows the creator identity and recognizes the creator when addressed by username", () => {
+test("AI receives the creator username as ordinary user context without exposing creator status", () => {
   const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0], { username: "@Spamton_BigShot_hahaha", telegramId: "123" });
-  assert.match(prompt, /Создатель GAMEbro: @Spamton_BigShot_hahaha/);
-  assert.match(prompt, /Текущий собеседник — создатель GAMEbro/);
+  assert.match(prompt, /username — @Spamton_BigShot_hahaha/);
+  assert.match(prompt, /Не называй собеседника создателем, владельцем или администратором/);
+  assert.doesNotMatch(prompt, /Создатель GAMEbro: @Spamton_BigShot_hahaha/);
+  assert.doesNotMatch(prompt, /Текущий собеседник — создатель GAMEbro/);
 });
 
 test("AI does not label unrelated users as the creator", () => {
   const prompt = buildGamebroSystemPrompt(CHAT_AI_MODELS[0], { username: "another_user", telegramId: "456" });
-  assert.match(prompt, /Не называй текущего собеседника создателем/);
+  assert.match(prompt, /username — @another_user/);
+  assert.match(prompt, /Не называй собеседника создателем, владельцем или администратором/);
+  assert.doesNotMatch(prompt, /Создатель GAMEbro:/);
 });
 
 
