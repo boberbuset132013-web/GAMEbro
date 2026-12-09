@@ -7,7 +7,7 @@ export const GAMEBRO_AI_GUIDE_LINES = FAQ.length;
 
 export function getGamebroKnowledge(question, limit = 7) {
   const tokens = String(question || "").toLowerCase().replace(/ё/g, "е").match(/[a-zа-я0-9_]+/g) || [];
-  const query = [...new Set(tokens.filter((token) => token.length > 2 && !STOP.has(token)))];
+  const query = [...new Set(tokens.filter((token) => token.length > 2 && !STOP.has(token)).map((token) =>\n    token.startsWith("шахт") ? "шахт" : token\n  ))];
   if (!query.length) return "";
   const ranked = FAQ.map((entry) => {
     const split = entry.indexOf(" :: ");
