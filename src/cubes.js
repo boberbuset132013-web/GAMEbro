@@ -3,23 +3,28 @@ const CUBES_COOLDOWN_SECONDS = 60;
 const CUBES_WIN_THRESHOLD = 13;
 const CUBES_REWARD_MIN = 200;
 const CUBES_REWARD_MAX = 300;
+export const CUBES_BASE_WIN_PROBABILITY = 56 / 216;
+export const CUBES_LUCK_EXTRA_CHANCE = (CUBES_BASE_WIN_PROBABILITY * 0.15) / (1 - CUBES_BASE_WIN_PROBABILITY);
 
 export function isCubesMessage(text) {
   const value = String(text || "").trim().toLowerCase();
   return ["кубы", "кубики", "cubes", "/cubes"].includes(value);
 }
 
-export function resolveCubesRoll(dice, reward = 0) {
+export function resolveCubesRoll(dice, reward = 0, luckBoost = false, bonusRoll = 1) {
   if (!Array.isArray(dice) || dice.length !== 3 ||
       dice.some((value) => !Number.isInteger(value) || value < 1 || value > 6)) {
     throw new TypeError("Three dice values from 1 to 6 are required.");
   }
   const total = dice.reduce((sum, value) => sum + value, 0);
-  const won = total >= CUBES_WIN_THRESHOLD;
+  if (typeof bonusRoll !== "number" || bonusRoll < 0 || bonusRoll >= 1) throw new RangeError("bonusRoll must be in [0,1).");
+  const naturalWin = total >= CUBES_WIN_THRESHOLD;
+  const luckWin = !naturalWin && luckBoost && bonusRoll < CUBES_LUCK_EXTRA_CHANCE;
+  const won = naturalWin || luckWin;
   if (won && (!Number.isInteger(reward) || reward < CUBES_REWARD_MIN || reward > CUBES_REWARD_MAX)) {
     throw new RangeError("Winning reward must be between 200 and 300.");
   }
-  return { dice: [...dice], total, won, reward: won ? reward : 0 };
+  return { dice: [...dice], total, won, reward: won ? reward : 0, luckWin };
 }
 
 export async function handleCubesMessage(message, env) {
@@ -71,8 +76,10 @@ export async function handleCubesMessage(message, env) {
     throw error;
   }
 
+  const player = await db.prepare("SELECT luck_until FROM users WHERE telegram_id = ?").bind(userId).first();
+  const luckActive = Number(player?.luck_until || 0) > now;
   const reward = randomInt(CUBES_REWARD_MIN, CUBES_REWARD_MAX);
-  const outcome = resolveCubesRoll(dice, reward);
+  const outcome = resolveCubesRoll(dice, reward, luckActive, luckActive ? Math.random() : 1);
   if (outcome.won) {
     await db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ?")
       .bind(outcome.reward, userId).run();
@@ -88,6 +95,7 @@ export async function handleCubesMessage(message, env) {
     diceFaces + " = <b>" + outcome.total + "</b>\n\n" +
     outcomeText + "\n" +
     "💰 Баланс: <b>" + formatNumber(user?.balance || 0) + "🌀</b>\n" +
+    (luckActive ? "🍵 Бонус удачи активен: шанс победы увеличен на 15%.\\n" : "") +
     "🏆 Для победы нужно набрать 13 или больше.\n" +
     "⏳ Следующий бросок через 60 секунд.");
   return true;
