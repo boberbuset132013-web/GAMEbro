@@ -7,7 +7,7 @@ import { getGamebroKnowledge } from "./ai-guide.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 import { handleCubesMessage } from "./cubes.js";
 import { handleRouletteMessage } from "./roulette.js";
-import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats } from "./fishing.js";
+import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats, processFishingBites } from "./fishing.js";
 import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessage, expireMinesweeperGames } from "./minesweeper.js";
 import { handleMineMessage, handleMineCallback, isMineMessage, processMineDrills } from "./mining.js";
 
@@ -106,6 +106,10 @@ export default {
     }
     await expireDuelSessions(env);
     if (env.shop_db && env.BOT_TOKEN) await expireMinesweeperGames(env);
+    if (env.shop_db && env.BOT_TOKEN) {
+      try { await processFishingBites(env); }
+      catch (error) { console.error("Fishing bite scheduler failed:", error?.message || "Unknown error"); }
+    }
     if (env.shop_db && env.BOT_TOKEN) {
       try { await processMineDrills(env.shop_db); }
       catch (error) { console.error("Mine drill scheduler failed:", error?.message || "Unknown error"); }
