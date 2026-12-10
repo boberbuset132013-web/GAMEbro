@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MAIN_MENU_ACTIONS, mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "../src/ui.js";
+import { MAIN_MENU_ACTIONS, mainMenuKeyboard, groupStartCommandsText, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "../src/ui.js";
 
 test("main menu contains only the six requested navigation sections", () => {
   const labels = MAIN_MENU_ACTIONS.map(([label]) => label);
@@ -56,4 +56,8 @@ test("AI settings support the automatic model selector", () => {
   const automatic = chatAICallbackData("123456789", "auto");
   assert.equal(automatic, "gai:123456789:auto");
   assert.deepEqual(parseChatAICallback(automatic), { ownerId: "123456789", action: "auto" });
+});
+
+test("group /start confirmation lists only menu, work, and profile commands", () => {
+  assert.equal(groupStartCommandsText(), "Другие команды здесь: <code>меню</code>, <code>работать</code>, <code>профиль</code>.");
 });
