@@ -2008,7 +2008,7 @@ async function searchBingRss(query) {
 export function parseBingRssResults(xml) {
   const source = String(xml || "");
   const results = [];
-  const itemPattern = /<item\\b[^>]*>([\\s\\S]*?)<\\/item>/gi;
+  const itemPattern = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
   const readTag = (item, tag) => {
     const match = item.match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
     if (!match) return "";
