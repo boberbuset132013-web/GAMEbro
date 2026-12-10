@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SHOP_RANDOM_BOXES_ENABLED, buildShopBoxesText, isStoreMessage, redeemPromoReward, resolveGiftReward } from "../src/store.js";
+import { SHOP_RANDOM_BOXES_ENABLED, buildShopBoxesText, canBearReviveRoulette, isStoreMessage, redeemPromoReward, resolveGiftReward } from "../src/store.js";
+
+test("plush bear revives only during an active roulette loss cooldown", () => {
+  assert.equal(canBearReviveRoulette("loss", 1200, 1000), true);
+  assert.equal(canBearReviveRoulette("win", 1200, 1000), false);
+  assert.equal(canBearReviveRoulette("revived", 1200, 1000), false);
+  assert.equal(canBearReviveRoulette("loss", 1000, 1000), false);
+  assert.equal(canBearReviveRoulette("", 1200, 1000), false);
+});
 
 test("the shop exposes fixed-price products only", () => {
   assert.equal(SHOP_RANDOM_BOXES_ENABLED, true);
