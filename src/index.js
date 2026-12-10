@@ -1906,14 +1906,64 @@ async function searchInternet(ai, query) {
     cloudflareError = "Cloudflare Web Search API недоступен.";
   }
 
-  // Free fallback: DuckDuckGo's HTML results endpoint; no API token is required.
+  // Keyless RSS fallback. It avoids HTML scraping, which can return a consent/challenge page.
+  try {
+    const fallback = await searchBingRss(String(query || "").slice(0, 300));
+    if (fallback.length) return { items: fallback };
+  } catch (error) {
+    console.warn("GAMEbro Bing RSS fallback failed:", error?.message || "Unknown error");
+  }
+
+  // Secondary fallback retained in case the RSS endpoint is unavailable.
   try {
     const fallback = await searchDuckDuckGo(String(query || "").slice(0, 300));
     if (fallback.length) return { items: fallback };
   } catch (error) {
     console.warn("GAMEbro DuckDuckGo fallback failed:", error?.message || "Unknown error");
   }
-  return { items: [], error: cloudflareError + " Резервный поиск тоже не вернул результаты." };
+
+  if (/HTTP 402/.test(cloudflareError)) {
+    return {
+      items: [],
+      error: "Cloudflare Web Search вернул HTTP 402: для основного поиска нужны AI Gateway credits или настроенный ключ поискового провайдера. Резервные источники сейчас тоже недоступны.",
+    };
+  }
+  return { items: [], error: cloudflareError + " Резервные источники тоже не вернули результаты." };
+}
+
+async function searchBingRss(query) {
+  const params = new URLSearchParams({ q: query, format: "rss", mkt: "ru-RU", setlang: "ru-RU" });
+  const response = await fetch("https://www.bing.com/search?" + params.toString(), {
+    headers: {
+      "accept": "application/rss+xml, application/xml, text/xml;q=0.9",
+      "user-agent": "Mozilla/5.0 (compatible; GAMEbroBot/1.0)",
+    },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error("Bing RSS HTTP " + response.status);
+  return parseBingRssResults(await response.text());
+}
+
+export function parseBingRssResults(xml) {
+  const source = String(xml || "");
+  const results = [];
+  const itemPattern = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  const readTag = (item, tag) => {
+    const match = item.match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
+    if (!match) return "";
+    const raw = match[1].replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, "$1");
+    return decodeSearchHtml(raw.replace(/<[^>]*>/g, " "));
+  };
+  let match;
+  while ((match = itemPattern.exec(source)) && results.length < 5) {
+    const title = readTag(match[1], "title").slice(0, 180);
+    const url = readTag(match[1], "link").trim();
+    const description = readTag(match[1], "description").slice(0, 700);
+    if (title && /^https?:\/\//i.test(url)) {
+      results.push({ title, url: url.slice(0, 1000), description });
+    }
+  }
+  return results;
 }
 
 async function searchDuckDuckGo(query) {
