@@ -1,4 +1,8 @@
 import { BOXES, useFishingInventoryItem, fishingItemLabel } from "./fishing.js";
+export function canBearReviveRoulette(lastResult, blockedUntil, now) {
+  return String(lastResult || "") === "loss" && Number(blockedUntil || 0) > Number(now || 0);
+}
+
 const POINT_PRODUCTS = {
   gold_bit: { title: "0.1 голды", price: 1000, bits: 1 },
   gold: { title: "1.0 голды", price: 10000, bits: 10 },
@@ -775,7 +779,25 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     await db.prepare("INSERT OR REPLACE INTO app_state (key,value) VALUES (?,?)").bind(key,JSON.stringify({expiresAt:now+300})).run();
     return await sendUseResult(env,chatId,fromButton,"🪞 Зеркальная сущность появилась. Напиши два разных номера слотов через пробел (например: 3 7). У тебя 5 минут. Для отмены напиши «отмена».");
   }
-  if (item === "bear" || item === "heart" || item === "tea" || item === "coin" || item === "clover") {
+  if (item === "bear") {
+    await db.prepare("CREATE TABLE IF NOT EXISTS roulette_sessions (telegram_id TEXT PRIMARY KEY, blocked_until INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '')").run();
+    const session = await db.prepare("SELECT blocked_until,last_result FROM roulette_sessions WHERE telegram_id=?")
+      .bind(userId).first();
+    if (!canBearReviveRoulette(session?.last_result, session?.blocked_until, now)) {
+      return await replyUseError(env,chatId,fromButton,"🧸 Медведь оживляет только после проигрыша в рулетке, пока действует штрафной кулдаун. Предмет сохранён.");
+    }
+    const recovered = await db.batch([
+      db.prepare("UPDATE roulette_sessions SET blocked_until=?,last_result='revived' WHERE telegram_id=? AND last_result='loss' AND blocked_until>? AND EXISTS (SELECT 1 FROM inventory WHERE telegram_id=? AND slot=? AND item_id='bear')")
+        .bind(now,userId,now,userId,slot),
+      db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id='bear' AND changes()>0")
+        .bind(userId,slot),
+    ]);
+    if (!Number(recovered[0]?.meta?.changes || 0) || !Number(recovered[1]?.meta?.changes || 0)) {
+      return await replyUseError(env,chatId,fromButton,"🧸 Не удалось применить медведя. Предмет сохранён.");
+    }
+    return await sendUseResult(env,chatId,fromButton,"🧸 Медведь оживил тебя! Штрафной кулдаун рулетки снят.");
+  }
+  if (item === "heart" || item === "tea" || item === "coin" || item === "clover") {
     return await replyUseError(env,chatId,fromButton,"Эффект этого предмета был связан с удалёнными режимами старого бота. Предмет сохранён.");
   }
   if (EDIBLE_ITEMS.has(item)) {
