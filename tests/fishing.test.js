@@ -20,6 +20,7 @@ import {
   calculateBiteWait,
   getPullDrain,
   getBiteWindowStatus,
+  isBiteReadyForNotification,
   resolvePullTargetClick,
   isFishingMessage,
   fishingItemLabel,
@@ -86,12 +87,15 @@ test("baitless cast takes three times longer before reductions", () => {
   assert.equal(calculateBiteWait({baitLevel:1,baitCount:10,random:()=>0}), 10);
 });
 
-test("pull force starts draining after three seconds and then every 1.5 seconds", () => {
+test("pull force waits two seconds and drains only one tick per interaction", () => {
   const pull = {startedAtMs:100000,force:10,drain:2,drainedTicks:0};
-  assert.deepEqual(getPullDrain(pull,101499), {force:10,drainedTicks:0});
-  assert.deepEqual(getPullDrain(pull,101500), {force:8,drainedTicks:1});
-  assert.deepEqual(getPullDrain({...pull,startedAtMs:100000,drainedTicks:1,force:8},103000), {force:6,drainedTicks:2});
-  assert.deepEqual(getPullDrain({...pull,startedAtMs:100000,drainedTicks:2,force:6},104500), {force:4,drainedTicks:3});
+  assert.deepEqual(getPullDrain(pull,101999), {force:10,drainedTicks:0,nextDrainAtMs:102000});
+  const first = getPullDrain(pull,102000);
+  assert.deepEqual(first, {force:8,drainedTicks:1,nextDrainAtMs:103500});
+  assert.deepEqual(getPullDrain({...pull,...first},102500), first);
+  const delayed = getPullDrain({...pull,...first},110000);
+  assert.deepEqual(delayed, {force:6,drainedTicks:2,nextDrainAtMs:111500});
+  assert.deepEqual(getPullDrain({...pull,...delayed},111500), {force:4,drainedTicks:3,nextDrainAtMs:113000});
 });
 
 test("fishing messages include fishing, catch, selling and pending-item commands", () => {
@@ -101,11 +105,14 @@ test("fishing messages include fishing, catch, selling and pending-item commands
   assert.equal(isFishingMessage("магазин"), false);
 });
 
-test("pull force starts draining exactly 1.5 seconds after the minigame begins", () => {
+test("a delayed callback cannot instantly drain all missed pull ticks", () => {
   const startedAtMs = 50000;
   const pull = {startedAtMs,force:10,drain:1,drainedTicks:0};
-  assert.equal(getPullDrain(pull,startedAtMs+1499).force,10);
-  assert.equal(getPullDrain(pull,startedAtMs+1500).force,9);
+  assert.equal(getPullDrain(pull,startedAtMs+1999).force,10);
+  const delayed = getPullDrain(pull,startedAtMs+20000);
+  assert.equal(delayed.force,9);
+  assert.equal(delayed.drainedTicks,1);
+  assert.equal(delayed.nextDrainAtMs,startedAtMs+21500);
 });
 
 test("fishing item IDs display their actual crate and boost names", () => {
@@ -127,4 +134,13 @@ test("pull minigame adds force only when the moving target is clicked",()=>{
   const pull={force:4,power:3,correctPos:1};
   assert.deepEqual(resolvePullTargetClick(pull,1,2),{hitTarget:true,force:7,correctPos:2});
   assert.deepEqual(resolvePullTargetClick(pull,0,2),{hitTarget:false,force:4,correctPos:1});
+});
+
+test("automatic bite notification waits for bite time and needs a saved message", () => {
+  const cast={phase:"waiting",biteAt:200,biteUntil:320,chatId:"-100123",messageId:55,biteNotified:false};
+  assert.equal(isBiteReadyForNotification(cast,199),false);
+  assert.equal(isBiteReadyForNotification(cast,200),true);
+  assert.equal(isBiteReadyForNotification({...cast,biteNotified:true},200),false);
+  assert.equal(isBiteReadyForNotification({...cast,messageId:0},200),false);
+  assert.equal(isBiteReadyForNotification({...cast,phase:"choose_spot"},200),false);
 });
