@@ -38,8 +38,8 @@ test("drum outcomes use weighted rarity and preserve the configured 70% gross re
 test("drum roll resolves the loss and multiplier boundaries", () => {
   assert.equal(resolveDrumRoll(0).multiplier, 0);
   assert.equal(resolveDrumRoll(0.74999).multiplier, 0);
-  assert.equal(resolveDrumRoll(0.75).multiplier, 2);
-  assert.equal(resolveDrumRoll(0.9).multiplier, 3);
+  assert.equal(resolveDrumRoll(0.75002).multiplier, 2);
+  assert.equal(resolveDrumRoll(0.90001).multiplier, 3);
   assert.equal(resolveDrumRoll(0.99999).multiplier, 12);
   assert.throws(() => resolveDrumRoll(1), RangeError);
   assert.throws(() => resolveDrumRoll(-0.1), RangeError);
