@@ -5,9 +5,9 @@ export const DRUM_COOLDOWN_SECONDS = 30;
 
 // Weights total 100,000. Expected gross payout: 70% of the stake.
 export const DRUM_OUTCOMES = Object.freeze([
-  Object.freeze({ multiplier: 0, label: "✖", weight: 75000 }),
-  Object.freeze({ multiplier: 2, label: "×2", weight: 15000 }),
-  Object.freeze({ multiplier: 3, label: "×3", weight: 5000 }),
+  Object.freeze({ multiplier: 0, label: "✖", weight: 75002 }),
+  Object.freeze({ multiplier: 2, label: "×2", weight: 14999 }),
+  Object.freeze({ multiplier: 3, label: "×3", weight: 4999 }),
   Object.freeze({ multiplier: 4, label: "×4", weight: 2500 }),
   Object.freeze({ multiplier: 5, label: "×5", weight: 1200 }),
   Object.freeze({ multiplier: 6, label: "×6", weight: 700 }),
@@ -21,7 +21,7 @@ export const DRUM_OUTCOMES = Object.freeze([
 export const DRUM_TOTAL_WEIGHT = DRUM_OUTCOMES.reduce((sum, item) => sum + item.weight, 0);
 
 export function isDrumMessage(text) {
-  return /^(?:барабан|drum)(?:\\s+.*)?$/i.test(String(text || "").trim());
+  return /^(?:барабан|drum)(?:\s+.*)?$/i.test(String(text || "").trim());
 }
 
 export function validateDrumStake(value) {
@@ -51,10 +51,10 @@ export async function handleDrumMessage(message, env) {
     return true;
   }
 
-  const match = String(message.text || "").trim().match(/^(?:барабан|drum)(?:\\s+(.*))?$/i);
+  const match = String(message.text || "").trim().match(/^(?:барабан|drum)(?:\s+(.*))?$/i);
   const rawStake = match?.[1]?.trim();
   if (rawStake) {
-    if (!/^\\d+$/.test(rawStake) || !validateDrumStake(rawStake)) {
+    if (!/^\d+$/.test(rawStake) || !validateDrumStake(rawStake)) {
       await sendMessage(env.BOT_TOKEN, chatId,
         "❌ Ставка должна быть целым числом от 200 до 1 000🌀. Пример: <code>барабан 500</code>.");
       return true;
@@ -69,7 +69,7 @@ export async function handleDrumMessage(message, env) {
 }
 
 export async function handleDrumCallback(query, env) {
-  const match = String(query?.data || "").match(/^gd:(\\d{1,20}):(\\d{3,4})$/);
+  const match = String(query?.data || "").match(/^gd:(\d{1,20}):(\d{3,4})$/);
   if (!match) return false;
   const [, ownerId, rawStake] = match;
   if (String(query.from?.id || "") !== ownerId) {
@@ -150,25 +150,25 @@ async function playDrum(env, userId, stake) {
 
   const player = await db.prepare("SELECT balance FROM users WHERE telegram_id=?").bind(userId).first();
   const resultText = outcome.multiplier === 0
-    ? "🎯 <b>БАРАБАН GAMEbro</b>\\n\\n✖ Выпало поражение. Ставка потеряна: <b>−" +
+    ? "🎯 <b>БАРАБАН GAMEbro</b>\n\n✖ Выпало поражение. Ставка потеряна: <b>−" +
       formatNumber(stake) + "🌀</b>."
-    : "🎯 <b>БАРАБАН GAMEbro</b>\\n\\n🎉 Выпало <b>" + outcome.label + "</b>!\\n" +
-      "💰 Выплата: <b>+" + formatNumber(payout) + "🌀</b>\\n" +
+    : "🎯 <b>БАРАБАН GAMEbro</b>\n\n🎉 Выпало <b>" + outcome.label + "</b>!\n" +
+      "💰 Выплата: <b>+" + formatNumber(payout) + "🌀</b>\n" +
       "📈 Чистый результат: <b>+" + formatNumber(payout - stake) + "🌀</b>.";
   return {
-    text: resultText + "\\n\\n💳 Ставка: <b>" + formatNumber(stake) + "🌀</b>" +
-      "\\n💰 Баланс: <b>" + formatNumber(player?.balance || 0) + "🌀</b>" +
-      "\\n⏳ Следующий запуск через " + DRUM_COOLDOWN_SECONDS + " сек.",
+    text: resultText + "\n\n💳 Ставка: <b>" + formatNumber(stake) + "🌀</b>" +
+      "\n💰 Баланс: <b>" + formatNumber(player?.balance || 0) + "🌀</b>" +
+      "\n⏳ Следующий запуск через " + DRUM_COOLDOWN_SECONDS + " сек.",
   };
 }
 
 function drumIntro() {
   const rows = DRUM_OUTCOMES.slice(1).map((item) => item.label).join(" · ");
-  return "🎯 <b>БАРАБАН GAMEbro</b>\\n\\n" +
-    "Выбери ставку от <b>200 до 1 000🌀</b>.\\n" +
-    "✖ — ставка теряется. Множитель ×2–×12 выплачивает ставку, умноженную на выпавшее значение.\\n" +
-    "Чем выше множитель, тем реже он выпадает.\\n\\n" +
-    "Множители: " + rows + "\\n" +
+  return "🎯 <b>БАРАБАН GAMEbro</b>\n\n" +
+    "Выбери ставку от <b>200 до 1 000🌀</b>.\n" +
+    "✖ — ставка теряется. Множитель ×2–×12 выплачивает ставку, умноженную на выпавшее значение.\n" +
+    "Чем выше множитель, тем реже он выпадает.\n\n" +
+    "Множители: " + rows + "\n" +
     "Перезарядка: " + DRUM_COOLDOWN_SECONDS + " сек.";
 }
 
