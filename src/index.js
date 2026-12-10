@@ -7,6 +7,7 @@ import { getGamebroKnowledge } from "./ai-guide.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
 import { handleCubesMessage } from "./cubes.js";
 import { handleRouletteMessage } from "./roulette.js";
+import { handleDrumMessage, handleDrumCallback, isDrumMessage } from "./drum.js";
 import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats, processFishingBites } from "./fishing.js";
 import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessage, expireMinesweeperGames } from "./minesweeper.js";
 import { handleMineMessage, handleMineCallback, isMineMessage, processMineDrills } from "./mining.js";
@@ -67,6 +68,7 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
   { command: "profile", description: "Баланс и статистика" },
   { command: "work", description: "Заработать игровые очки" },
   { command: "cubes", description: "Бросить кости" },
+  { command: "drum", description: "Играть в барабан" },
   { command: "fish", description: "Рыбалка и снасти" },
   { command: "mines", description: "Сапёр 9×9" },
   { command: "mine", description: "Шахта и добыча ресурсов" },
@@ -85,7 +87,7 @@ export const TELEGRAM_BOT_COMMANDS = Object.freeze([
 
 const COMMANDS = [
   "/start", "start", "помощь", "бот команды", "команды", "меню",
-  "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота", "кубы", "кубики", "cubes", "рулетка", "рулет", "roulette", "fish",
+  "работать", "фарма", "профиль", "мой профиль", "топ", "топ бота", "кубы", "кубики", "cubes", "рулетка", "рулет", "roulette", "барабан", "drum", "fish",
   "рыбалка", "рыбачить", "порыбачить", "улов", "мой улов", "продать улов", "продать рыбу", "ящики", "мои ящики",
   "сапёр", "сапер", "mines", "minesweeper", "шахта", "в шахту", "моя шахта", "mine", "mining",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
@@ -731,13 +733,13 @@ async function handleUpdate(update, env) {
      (repliedToGamebro && !COMMANDS.includes(command) &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) &&
       !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) &&
-      !isMineMessage(rawText)));
+      !isMineMessage(rawText) && !isDrumMessage(rawText)));
   // A reply to another participant or another bot is never an implicit AI request.
   // The user must explicitly address GAMEbro in the message in that case.
   if (["group", "supergroup"].includes(message.chat.type) &&
       repliedToMessage && !repliedToGamebro && !explicitAIAddress) return;
   if (!COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
-      !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !isMineMessage(rawText) && !promoInputCandidate &&
+      !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !isMineMessage(rawText) && !isDrumMessage(rawText) && !promoInputCandidate &&
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed) return;
   await ensureSchema(env.shop_db);
   const actionMessage = rawText.startsWith("/") ? { ...message, text: command } : message;
@@ -797,6 +799,7 @@ async function handleUpdate(update, env) {
     return;
   }
   if (await handleMinesweeperMessage(actionMessage, env)) return;
+  if (await handleDrumMessage(actionMessage, env)) return;
   if (await handleRouletteMessage(actionMessage, env)) return;
   if (await handleCubesMessage(actionMessage, env)) return;
   if (await handleStoreMessage(actionMessage, env)) return;
@@ -866,7 +869,7 @@ export function normalizeCommand(raw) {
     .trim();
   const aliases = {
     work: "работать", profile: "профиль", menu: "меню", help: "помощь",
-    cubes: "кубы", fish: "рыбалка", mines: "сапёр", minesweeper: "сапёр", mine: "шахта", mining: "шахта",
+    cubes: "кубы", drum: "барабан", fish: "рыбалка", mines: "сапёр", minesweeper: "сапёр", mine: "шахта", mining: "шахта",
     shop: "магазин", inventory: "инвентарь", top: "топ",
     achievements: "ачивки", creators: "создатели", roulette: "рулетка", duel: "дуэль",
   };
@@ -1553,6 +1556,7 @@ async function showGamesMenu(message,user,env) {
   const keyboard = { reply_markup:{ inline_keyboard:[
     [{ text:"🎲 Кубы (50🌀)",callback_data:"gm:"+id+":cubes" }],
     [{ text:"🎰 Рулетка (50🌀)",callback_data:"gm:"+id+":roulette" }],
+    [{ text:"🎯 Барабан (200–1 000🌀)",callback_data:"gm:"+id+":drum" }],
     [{ text:"🎣 Рыбалка",callback_data:"gm:"+id+":fishing" }],
     [{ text:"💣 Сапёр 9×9",callback_data:"gm:"+id+":mines" }],
     [{ text:"⚔️ Дуэли",callback_data:"gm:"+id+":duels" }],
@@ -1561,7 +1565,8 @@ async function showGamesMenu(message,user,env) {
   await sendOrEditMessage(env.BOT_TOKEN,message.chat.id,message.editMessageId,
     "🎮 <b>ИГРЫ GAMEbro</b>\\n━━━━━━━━━━━━━━━━\\n\\n" +
     "🎲 <b>Кубы</b> — ставка 50🌀; сумма трёх костей от 13 приносит 200–300🌀.\\n\\n" +
-    "🎰 <b>Рулетка</b> — ставка 50🌀; шанс выигрыша 36%, награда 400–650🌀.\\n\\n" +
+    "🎰 <b>Рулетка</b> — ставка 50🌀; шанс выигрыша 36%, награда 400–650🌀.\n\n" +
+    "🎯 <b>Барабан</b> — ставка от 200 до 1 000🌀; ✖ списывает ставку, ×2–×12 выплачивает ставку, умноженную на результат. Чем выше множитель, тем реже он выпадает.\\n\\n" +
     "🎣 <b>Рыбалка</b> — ловля рыбы и улучшения.\\n\\n" +
     "💣 <b>Сапёр</b> — бесплатное поле 9×9. За победу начисляется 1 000 очков.\\n\\n" +
     "⚔️ <b>Дуэли</b> — игра с ботом или вызов игрока.",
@@ -1585,6 +1590,7 @@ async function dispatchCallbackQuery(query, env) {
     handleChatAICallback,
     (query, env) => handleFishingCallback(query, env, awardAchievement),
     handleMinesweeperCallback,
+    handleDrumCallback,
     handleMineCallback,
     handleMenuCallback, handleDuelCallback, handleStoreCallback,
   ];
@@ -2203,6 +2209,10 @@ async function handleMenuCallback(query,env) {
         fakeMessage.text = "рулетка";
         await handleRouletteMessage(fakeMessage,env);
         break;
+      case "drum":
+        fakeMessage.text = "барабан";
+        await handleDrumMessage(fakeMessage,env);
+        break;
       case "fishing":
         await ensureStoreSchema(env.shop_db);
         fakeMessage.text = "рыбалка";
@@ -2296,6 +2306,7 @@ async function handleHelp(message,env) {
     "🎮 <b>ИГРЫ</b>\n" +
     "🎲 <code>кубы</code> — игра в кости\n" +
     "🎰 <code>рулетка</code> — игровая рулетка\n" +
+    "🎯 <code>барабан</code> — ставка 200–1 000🌀, множители ×2–×12 и ✖\n" +
     "🎣 <code>рыбалка</code> — ловля рыбы и улучшение снастей\n" +
     "💣 <code>сапёр</code> — поле 9×9\n" +
     "⛏️ <code>шахта</code> — добыча ресурсов и улучшение инструментов\n\n" +
