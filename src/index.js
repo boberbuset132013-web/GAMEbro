@@ -2012,7 +2012,7 @@ export function parseBingRssResults(xml) {
   const readTag = (item, tag) => {
     const match = item.match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
     if (!match) return "";
-    const raw = match[1].replace(/^<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>$/, "$1");
+    const raw = match[1].replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, "$1");
     return decodeSearchHtml(raw.replace(/<[^>]*>/g, " "));
   };
   let match;
@@ -2020,7 +2020,7 @@ export function parseBingRssResults(xml) {
     const title = readTag(match[1], "title").slice(0, 180);
     const url = readTag(match[1], "link").trim();
     const description = readTag(match[1], "description").slice(0, 700);
-    if (title && /^https?:\\/\\//i.test(url)) {
+    if (title && /^https?:\/\//i.test(url)) {
       results.push({ title, url: url.slice(0, 1000), description });
     }
   }
