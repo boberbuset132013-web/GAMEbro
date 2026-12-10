@@ -24,6 +24,10 @@ export function parseChatAICallback(data) {
   return match ? { ownerId: match[1], action: match[2] } : null;
 }
 
+export function groupStartCommandsText() {
+  return "Другие команды здесь: <code>меню</code>, <code>работать</code>, <code>профиль</code>.";
+}
+
 export function mainMenuKeyboard(userId) {
   const ownerId = String(userId);
   if (!/^\d{1,20}$/.test(ownerId)) {
