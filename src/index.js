@@ -1,7 +1,7 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
 import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
-import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
+import { mainMenuKeyboard, groupStartCommandsText, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
 import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState, sanitizeAIResponse, isReplyToBotMessage } from "./ai.js";
 import { getGamebroKnowledge } from "./ai-guide.js";
 import { clearChatAIMemory, getChatAIMemory } from "./ai-memory.js";
@@ -1369,8 +1369,7 @@ async function handleStart(message,user,env,startPayload = "") {
       "✅ <b>Личный доступ GAMEbro подключён!</b>\n\n" +
       playerLink + userTag + ", теперь можешь продолжить прямо в этой группе.\n\n" +
       instruction + "\n\n" +
-      "Другие команды здесь: <code>меню</code>, <code>работать</code>, <code>профиль</code>, " +
-      "<code>магазин</code>, <code>инвентарь</code>, <code>ачивки</code>, <code>топ</code>, <code>дуэль</code>.\n" +
+      groupStartCommandsText() + "\n" +
       "Повторно открывать личный чат для этой группы не нужно.");
   } catch (error) {
     console.error("Could not link source group after /start:",error?.message || "Unknown error");
