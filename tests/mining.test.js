@@ -55,9 +55,9 @@ test("the diamond always moves to a different cell after a successful hit", () =
   }
 });
 
-test("each mined item sells for 20 additional points per unit", () => {
+test("each mined item sells for three additional points per unit", () => {
   assert.equal(lootValue({ stone: 1 }), 8);
-  assert.equal(lootValue({ pyrite: 1 }), 41);
-  assert.equal(lootValue({ basalt: 1 }), 106);
+  assert.equal(lootValue({ pyrite: 1 }), 111);
+  assert.equal(lootValue({ basalt: 1 }), 1006);
   assert.equal(lootValue({ stone: 3 }), 24);
 });
