@@ -19,10 +19,10 @@ const CATALOG = {
   diamond: { emoji: "💎", title: "Алмаз", description: "VIP на 1 день" },
   rubber_band: { emoji: "🩹", title: "Резинка", description: "3 дня защиты от негативных эффектов (эффекты старых режимов пока не подключены)" },
   backpack: { emoji: "🎒", title: "Рюкзак", description: "+7 слотов на 3 дня" },
-  medallion: { emoji: "🏅", title: "Медальон", description: "+18% к награде за работу" },
-  lollipop: { emoji: "🍭", title: "Леденец", description: "−8 минут к перезарядке работы" },
+  medallion: { emoji: "🏅", title: "Медальон", description: "+18% к выплате за работу" },
+  lollipop: { emoji: "🍭", title: "Леденец", description: "−8 минут к перезарядке работы. Старый бонус промо-шанса и игр пока не подключён." },
   soda_hat: { emoji: "🧢", title: "Шапка", description: "Работа доступна в 2 раза быстрее и +300 к награде" },
-  chef_hat: { emoji: "👨‍🍳", title: "Повар", description: "Еда даёт +50🌀 и +15% к выплатам за работу на 10 минут" },
+  chef_hat: { emoji: "👨‍🍳", title: "Повар", description: "После съедобного предмета: +50🌀 и +15% к выплатам за работу на 10 минут" },
   // Обычные предметы из переданного items.py. Эффекты старого бота здесь не предполагаются.
   bear: { emoji: "🧸", title: "Плюшевый медведь" },
   coffee: { emoji: "☕", title: "Кофе" },
@@ -416,9 +416,9 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
   if (page === "perks") {
     text = "🏅 <b>ПЕРКИ</b>\n\n" +
       "🏅 Медальон — 1,5 голды\n+18% к награде за работу\n\n" +
-      "🍭 Леденец — 2,5 голды\n−8 минут к перезарядке работы\n\n" +
+      "🍭 Леденец — 2,5 голды\n−8 минут к перезарядке работы; бонус промо-шанса и игр из старой версии пока не подключён\n\n" +
       "🧢 Шапка — 3,8 голды\nРабота в 2 раза быстрее и +300 к награде\n\n" +
-      "👨‍🍳 Повар — 3,2 голды\nСъедобный предмет даёт +50🌀 и +15% к выплатам за работу на 10 минут.\n\n" +
+      "👨‍🍳 Повар — 3,2 голды\nПосле использования съедобного предмета даёт +50🌀 и +15% к выплатам за работу на 10 минут.\n\n" +
       "Можно экипировать только один перк.";
     keyboard = [
       [btn("🏅 Медальон", buyData(userId, "medallion")), btn("🍭 Леденец", buyData(userId, "lollipop"))],
@@ -481,7 +481,7 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
     const permanentVip = Number(user.vip_permanent || 0) === 1;
     const tempVip = Number(user.vip_until || 0) > Math.floor(Date.now() / 1000);
     const check = Number(user.blue_check || 0) === 1;
-    text = "🛒 <b>МАГАЗИН GAMEbro 1.0.0</b>\n\n" +
+    text = "🛒 <b>МАГАЗИН GAMEbro 1.0.1</b>\n\n" +
       "💰 Баланс: <b>" + balance + "🌀</b>\n" +
       "💠 Голда: <b>" + gold + "</b> (" + goldBits + " кусочков)\n" +
       "👑 VIP: " + (permanentVip ? "навсегда" : tempVip ? "активен до " + new Date(Number(user.vip_until) * 1000).toLocaleDateString("ru-RU") : "нет") + "\n" +
