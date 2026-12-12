@@ -10,9 +10,10 @@ import { handleRouletteMessage } from "./roulette.js";
 import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats, processFishingBites } from "./fishing.js";
 import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessage, expireMinesweeperGames } from "./minesweeper.js";
 import { handleMineMessage, handleMineCallback, isMineMessage, processMineDrills } from "./mining.js";
+import { buildBattlePassMessage } from "./battlepass.js";
 
-const BOT_VERSION = "1.0.0";
-const BOT_DESCRIPTION = "🤖GAMEbro — бот для веселья в чатах!🥳\n\nВерсия: 1.0.0\n\n📢 Официальный канал: https://t.me/GAMEbro_news";
+const BOT_VERSION = "1.0.1";
+const BOT_DESCRIPTION = "❄🎄GAMEbro — бот для веселья в чатах!🎄❄\n\n☕ Версия: 1.0.1\n\n📢 Официальный канал: https://t.me/GAMEbro_news";
 const BOT_DESCRIPTION_LANGUAGES = Object.freeze(["ru", "en", "fr", "de"]);
 const BOT_PROFILE_REPAIR_INTERVAL_MS = 60 * 1000;
 const WEBHOOK_REPAIR_INTERVAL_MS = 60 * 1000;
@@ -62,6 +63,7 @@ const GROUP_START_ACTIONS = Object.freeze({
 
 export const TELEGRAM_BOT_COMMANDS = Object.freeze([
   { command: "start", description: "Открыть GAMEbro" },
+  { command: "battlepass", description: "Таймер открытия боевого пропуска" },
   { command: "help", description: "Все команды и подсказки" },
   { command: "menu", description: "Главное меню и разделы" },
   { command: "profile", description: "Баланс и статистика" },
@@ -90,6 +92,7 @@ const COMMANDS = [
   "сапёр", "сапер", "mines", "minesweeper", "шахта", "в шахту", "моя шахта", "mine", "mining",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
   "создатели", "создатель", "creators", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
+  "батл пасс", "боевой пропуск", "battlepass",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
   "настройка бота", "настройки бота", "настройка ии", "настройки ии", "стереть память",
   "включить ии", "выключить ии", "ai_settings", "ai_on", "ai_off",
@@ -787,6 +790,10 @@ async function handleUpdate(update, env) {
     await handleDailyPromoList(message, env);
     return;
   }
+  if (command === "батл пасс") {
+    await sendMessage(env.BOT_TOKEN, message.chat.id, buildBattlePassMessage());
+    return;
+  }
   if (await handlePromoSessionInput(message, message.from, env)) return;
 
   if (await handleMineMessage(message, env)) return;
@@ -869,6 +876,7 @@ export function normalizeCommand(raw) {
     cubes: "кубы", fish: "рыбалка", mines: "сапёр", minesweeper: "сапёр", mine: "шахта", mining: "шахта",
     shop: "магазин", inventory: "инвентарь", top: "топ",
     achievements: "ачивки", creators: "создатели", roulette: "рулетка", duel: "дуэль",
+    battlepass: "батл пасс", "battle pass": "батл пасс", "боевой пропуск": "батл пасс",
   };
   return aliases[command] || command;
 }
@@ -2293,6 +2301,7 @@ async function handleHelp(message,env) {
     "↩️ <code>снять перк</code> — снять экипированный перк\n" +
     "🎫 <code>промокод</code> — активировать код\n" +
     "🎁 <code>промокоды дня</code> — посмотреть ежедневные коды\n\n" +
+    "🎄 <code>/battlepass</code> — таймер открытия боевого пропуска (30 ячеек)\n\n" +
     "🎮 <b>ИГРЫ</b>\n" +
     "🎲 <code>кубы</code> — игра в кости\n" +
     "🎰 <code>рулетка</code> — игровая рулетка\n" +
