@@ -18,9 +18,9 @@ export function buildBattlePassMessage(now = Date.now()) {
   const dateLine = "🗓 Открытие: <b>14 декабря 2026 года, 17:30 (МСК)</b>";
   const slotsLine = "🎁 В боевом пропуске запланировано <b>30 ячеек</b>.";
   if (countdown.opened) {
-    return "🎄 <b>БОЕВОЙ ПРОПУСК GAMEbro</b>\\n\\n⏱ Таймер завершён. Раздел и награды будут включены отдельным обновлением.\\n" + dateLine + "\\n" + slotsLine;
+    return "🎄 <b>БОЕВОЙ ПРОПУСК GAMEbro</b>\n\n⏱ Таймер завершён. Раздел и награды будут включены отдельным обновлением.\n" + dateLine + "\n" + slotsLine;
   }
-  return "🎄 <b>БОЕВОЙ ПРОПУСК GAMEbro</b>\\n\\n⏳ До открытия осталось: <b>" +
-    countdown.days + " д. " + countdown.hours + " ч. " + countdown.minutes + " мин. " + countdown.seconds + " сек.</b>\\n" +
-    dateLine + "\\n" + slotsLine + "\\n\\nПока доступен только таймер. Награды и прогресс появятся позже.";
+  return "🎄 <b>БОЕВОЙ ПРОПУСК GAMEbro</b>\n\n⏳ До открытия осталось: <b>" +
+    countdown.days + " д. " + countdown.hours + " ч. " + countdown.minutes + " мин. " + countdown.seconds + " сек.</b>\n" +
+    dateLine + "\n" + slotsLine + "\n\nПока доступен только таймер. Награды и прогресс появятся позже.";
 }
