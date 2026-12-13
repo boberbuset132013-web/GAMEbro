@@ -168,17 +168,27 @@ export async function addBattlePassSnowflakes(db, userId, amount = 50, now = Dat
 }
 
 export async function recordBattlePassActivity(db, userId, event, amount = 1, now = Date.now()) {
+  return await recordBattlePassActivities(db, userId, [{ event, amount }], now);
+}
+
+export async function recordBattlePassActivities(db, userId, activities, now = Date.now()) {
   if (Number(now) < BATTLE_PASS_OPENS_AT) return false;
   await ensureBattlePassSchema(db);
   const id = String(userId);
   const progress = await ensureProgress(db, id, now);
+  const totals = new Map();
+  for (const activity of activities || []) {
+    const event = String(activity?.event || "");
+    const amount = Math.max(0, Number(activity?.amount) || 0);
+    totals.set(event, (totals.get(event) || 0) + amount);
+  }
   let snowflakes = 0;
   const tasks = progress.tasks;
   for (const state of tasks) {
     if (state.done) continue;
     const definition = TASKS_BY_ID.get(state.id);
-    if (!definition || definition.event !== event) continue;
-    state.progress = Math.min(definition.goal, Number(state.progress || 0) + Math.max(0, Number(amount) || 0));
+    if (!definition) continue;
+    state.progress = Math.min(definition.goal, Number(state.progress || 0) + (totals.get(definition.event) || 0));
     if (state.progress >= definition.goal) {
       state.done = true;
       snowflakes += definition.reward;
