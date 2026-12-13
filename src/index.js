@@ -596,6 +596,8 @@ async function initializeSchema(db) {
     ["last_seen_day", "TEXT"],
     ["work_multiplier_until", "INTEGER NOT NULL DEFAULT 0"],
     ["work_multiplier", "REAL NOT NULL DEFAULT 1"],
+    ["beer_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["kfc_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
   ];
 
   for (const [name, definition] of additions) {
@@ -897,7 +899,7 @@ async function handleWork(message, user, env) {
   const db = env.shop_db;
   const now = Date.now();
   const player = await db.prepare(
-    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier FROM users WHERE telegram_id = ?",
+    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until FROM users WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
   const storedPerk = String(player?.equipped_item || "");
   let equippedPerk = "";
@@ -956,7 +958,9 @@ async function handleWork(message, user, env) {
   const nowSeconds = Math.floor(now / 1000);
   const nextWorkBonus = Number(player?.work_bonus_until || 0) > nowSeconds ? Number(player?.work_bonus_amount || 0) : 0;
   const flatWorkBonus = Number(player?.work_flat_until || 0) > nowSeconds ? Number(player?.work_flat_amount || 0) : 0;
-  const subtotal = reward + perkBonus + medallionBonus + nextWorkBonus + flatWorkBonus;
+  const beerBonus = Number(player?.beer_bonus_until || 0) > nowSeconds ? 150 : 0;
+  const kfcBonus = Number(player?.kfc_bonus_until || 0) > nowSeconds ? 300 : 0;
+  const subtotal = reward + perkBonus + medallionBonus + nextWorkBonus + flatWorkBonus + beerBonus + kfcBonus;
   const workMultiplierActive = Number(player?.work_multiplier_until || 0) > nowSeconds;
   const workMultiplier = workMultiplierActive ? Math.max(1, Number(player?.work_multiplier || 1)) : 1;
   const multipliedSubtotal = Math.trunc(subtotal * workMultiplier);
