@@ -1,4 +1,5 @@
 import { BOXES, useFishingInventoryItem, fishingItemLabel } from "./fishing.js";
+import { ensureBattlePassSchema, recordBattlePassActivity } from "./battlepass.js";
 const POINT_PRODUCTS = {
   gold_bit: { title: "0.1 голды", price: 1000, bits: 1 },
   gold: { title: "1.0 голды", price: 10000, bits: 10 },
@@ -19,6 +20,9 @@ const CATALOG = {
   diamond: { emoji: "💎", title: "Алмаз", description: "VIP на 1 день" },
   rubber_band: { emoji: "🩹", title: "Резинка", description: "3 дня защиты от негативных эффектов (эффекты старых режимов пока не подключены)" },
   backpack: { emoji: "🎒", title: "Рюкзак", description: "+7 слотов на 3 дня" },
+  battlepass_bag: { emoji: "🎁", title: "Мешок с подарками", description: "+10 слотов в инвентаре на 15 дней. После окончания срока оставшиеся предметы заворачиваются в подарок." },
+  battlepass_icicle: { emoji: "🧊", title: "Сосулька", description: "10 использований: +200 к следующей работе, затем ×2 ко всей награде." },
+  battlepass_dimentor_cookies: { emoji: "🍪", title: "Имбирные печеньки Диментора", description: "Снимают кулдаун работы; +50% удачи на 24 часа и +500 к каждой работе на 24 часа." },
   medallion: { emoji: "🏅", title: "Медальон", description: "+18% к выплате за работу" },
   lollipop: { emoji: "🍭", title: "Леденец", description: "−8 минут к перезарядке работы. Старый бонус промо-шанса и игр пока не подключён." },
   soda_hat: { emoji: "🧢", title: "Шапка", description: "Работа доступна в 2 раза быстрее и +300 к награде" },
@@ -299,6 +303,7 @@ async function initializeStoreSchema(db) {
 
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory(telegram_id, slot)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_user_perks_user ON user_perks(telegram_id)").run();
+  await ensureBattlePassSchema(db);
   const userInfo = await db.prepare("PRAGMA table_info(users)").all();
   const userColumns = new Set((userInfo.results || []).map((column) => column.name));
   const effectColumns = [
@@ -398,10 +403,12 @@ export async function handleStoreMessage(message, env) {
   }
 
   if (normalized === "магазин" || normalized === "/shop") {
+    await recordBattlePassActivity(env.shop_db,userId,"shop");
     await showPage(env, message.chat.id, userId, "shop", message.editMessageId);
     return true;
   }
   if (normalized === "инвентарь") {
+    await recordBattlePassActivity(env.shop_db,userId,"inventory");
     await showPage(env, message.chat.id, userId, "inventory", message.editMessageId);
     return true;
   }
@@ -462,6 +469,11 @@ export async function handleStoreCallback(query, env) {
       await answerCallback(env.BOT_TOKEN, query.id, result.ok ? "" : result.message, !result.ok);
     }
     await showPage(env, chat.id, userId, result.page || "shop", query.message.message_id, result.rewardAlert ? "" : result.message);
+    return true;
+  }
+  if (action === "bag_open") {
+    const result = await openBattlePassBagGift(env.shop_db, userId, Number(parts[3]));
+    await showPage(env, chat.id, userId, "inventory", query.message.message_id, result);
     return true;
   }
   if (action === "use") {
@@ -543,6 +555,7 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
     const rows = await db.prepare(
       "SELECT slot, item_id, uses_left, expires_at FROM inventory WHERE telegram_id = ? ORDER BY slot",
     ).bind(userId).all();
+    const gifts = await db.prepare("SELECT gift_id, items_json FROM battle_pass_gifts WHERE telegram_id = ? ORDER BY gift_id").bind(userId).all();
     const occupied = new Map((rows.results || []).map((row) => [Number(row.slot), row]));
     const displayCapacity = Math.max(capacity, ...Array.from(occupied.keys(), Number), 0);
     const lines = ["🎒 <b>ТВОЙ ИНВЕНТАРЬ</b> (" + occupied.size + "/" + capacity + ")"];
@@ -559,6 +572,15 @@ async function showPage(env, chatId, userId, page, messageId = null, notice = ""
       }
     }
     if (!occupied.size) lines.push("\nПока пусто. Открой магазин, чтобы получить предметы.");
+    if ((gifts.results || []).length) {
+      lines.push("\n🎁 <b>Завёрнутые подарки</b>");
+      for (const gift of gifts.results) {
+        let count = 0;
+        try { count = JSON.parse(gift.items_json).length; } catch {}
+        lines.push("Подарок #" + gift.gift_id + " · предметов внутри: " + count);
+        keyboard.push([btn("🎁 Открыть подарок #" + gift.gift_id, "gb:bag_open:" + userId + ":" + gift.gift_id)]);
+      }
+    }
     text = lines.join("\n");
     keyboard.push([btn("🛒 Магазин", pageData(userId, "shop")), btn("🏅 Перки", pageData(userId, "perks"))]);
     keyboard.push([btn("📋 Главное меню", "gm:" + userId + ":home")]);
@@ -625,7 +647,9 @@ async function sendUseResult(env,chatId,fromButton,message) {
 }
 async function consumeInventoryItem(db,userId,slot,item) {
   const result=await db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=?").bind(userId,slot,item).run();
-  return Number(result.meta?.changes||0)>0;
+  const consumed = Number(result.meta?.changes||0)>0;
+  if (consumed) await recordBattlePassActivity(db,userId,"use_item");
+  return consumed;
 }
 async function applyChefHatEffect(db,userId,now) {
   if(!await hasOwnedPerk(db,userId,"chef_hat"))return false;
@@ -672,12 +696,16 @@ async function useItemCharge(db,userId,slot,item,storedUses,defaultUses) {
     const result=storedUses===null||storedUses===undefined
       ? await db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=? AND uses_left IS NULL").bind(userId,slot,item).run()
       : await db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=? AND uses_left=?").bind(userId,slot,item,current).run();
-    return {ok:Number(result.meta?.changes||0)>0,remaining:0,removed:true};
+    const ok=Number(result.meta?.changes||0)>0;
+    if(ok) await recordBattlePassActivity(db,userId,"use_item");
+    return {ok,remaining:0,removed:true};
   }
   const result=storedUses===null||storedUses===undefined
     ? await db.prepare("UPDATE inventory SET uses_left=? WHERE telegram_id=? AND slot=? AND item_id=? AND uses_left IS NULL").bind(current-1,userId,slot,item).run()
     : await db.prepare("UPDATE inventory SET uses_left=? WHERE telegram_id=? AND slot=? AND item_id=? AND uses_left=?").bind(current-1,userId,slot,item,current).run();
-  return {ok:Number(result.meta?.changes||0)>0,remaining:current-1,removed:false};
+  const ok=Number(result.meta?.changes||0)>0;
+  if(ok) await recordBattlePassActivity(db,userId,"use_item");
+  return {ok,remaining:current-1,removed:false};
 }
 async function effectiveWorkCooldown(db,userId,nowMs=Date.now()) {
   const user=await getStoreUser(db,userId);
@@ -830,6 +858,31 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
       console.error("Dimentor food set open failed:",error?.message||"Unknown error");
       return await replyUseError(env,chatId,fromButton,"Не удалось открыть комплект. Проверь инвентарь перед повторной попыткой.");
     }
+  }
+  if (item === "battlepass_bag") {
+    if (Number(user.pass_bag_until || 0) > now) return await replyUseError(env,chatId,fromButton,"🎁 Мешок уже активен. Дождись окончания его срока.");
+    const capacity = await getCapacity(db,userId,user);
+    const until = now + 15 * 86400;
+    const activated = await db.prepare("UPDATE users SET pass_bag_until = ?, pass_bag_start_slot = ?, pass_bag_end_slot = ? WHERE telegram_id = ? AND pass_bag_until <= ?")
+      .bind(until,capacity+1,capacity+10,userId,now).run();
+    if (!Number(activated.meta?.changes || 0)) return await replyUseError(env,chatId,fromButton,"Мешок уже активен.");
+    if (!await consumeInventoryItem(db,userId,slot,item)) {
+      await db.prepare("UPDATE users SET pass_bag_until = 0, pass_bag_start_slot = 0, pass_bag_end_slot = 0 WHERE telegram_id = ?").bind(userId).run();
+      return await replyUseError(env,chatId,fromButton,"Не удалось активировать мешок. Предмет не потрачен.");
+    }
+    return await sendUseResult(env,chatId,fromButton,"🎁 Мешок активирован: +10 ячеек инвентаря на 15 дней. После окончания срока оставшиеся предметы будут завёрнуты в подарок.");
+  }
+  if (item === "battlepass_icicle") {
+    const charge=await useItemCharge(db,userId,slot,item,row.uses_left,10);
+    if(!charge.ok) return await replyUseError(env,chatId,fromButton,"Сосулька уже использована. Открой инвентарь заново.");
+    await db.prepare("UPDATE users SET pass_next_work_bonus = pass_next_work_bonus + 200, pass_next_work_multiplier = MAX(pass_next_work_multiplier, 2) WHERE telegram_id = ?").bind(userId).run();
+    return await sendUseResult(env,chatId,fromButton,"🧊 Сосулька заряжена! На следующей работе сначала добавится +200🌀, затем вся сумма будет умножена на ×2. Осталось использований: "+charge.remaining+"/10.");
+  }
+  if (item === "battlepass_dimentor_cookies") {
+    if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Печеньки уже съедены.");
+    await db.prepare("UPDATE users SET last_work_at = 0, pass_luck_until = MAX(pass_luck_until, ?) + 86400, pass_luck_percent = 50 WHERE telegram_id = ?").bind(now,userId).run();
+    await setFlatWorkBonus(db,userId,500,86400);
+    return await sendUseResult(env,chatId,fromButton,"🍪 Похоже ты съел чужие печеньки. Но всё же ты получаешь:\n✅ Кулдаун работы убран.\n🍀 Удача +50% на 1 день.\n🌀 +500 очков к каждой работе на 1 день.");
   }
   if (item === "beer") {
     const cooldown=await effectiveWorkCooldown(db,userId,Date.now());
@@ -1133,18 +1186,79 @@ async function getStoreUser(db, userId) {
   const user = await db.prepare(
     "SELECT telegram_id, balance, gold, gold_bits, equipped_item, vip_permanent, vip_until, " +
     "blue_check, backpack_until, rubber_band_until, chef_buff_until, work_bonus_until, work_bonus_amount, " +
-    "work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until, shop_discount_until, shop_discount_pct FROM users WHERE telegram_id = ?",
+    "work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until, shop_discount_until, shop_discount_pct, " +
+    "pass_bag_until, pass_bag_start_slot, pass_bag_end_slot, pass_next_work_bonus, pass_next_work_multiplier, pass_luck_until, pass_luck_percent FROM users WHERE telegram_id = ?",
   ).bind(userId).first();
   if (!user) throw new Error("Player profile does not exist.");
   return user;
 }
 
 async function getCapacity(db, userId, userSnapshot = null) {
-  const user = userSnapshot || await getStoreUser(db, userId);
+  await expireBattlePassBag(db, userId);
+  const user = await getStoreUser(db, userId);
   const now = Math.floor(Date.now() / 1000);
   const vip = Number(user.vip_permanent || 0) === 1 || Number(user.vip_until || 0) > now;
   const backpack = Number(user.backpack_until || 0) > now;
-  return BASE_SLOTS + (vip ? VIP_EXTRA_SLOTS : 0) + (backpack ? BACKPACK_EXTRA_SLOTS : 0);
+  const passBag = Number(user.pass_bag_until || 0) > now;
+  return BASE_SLOTS + (vip ? VIP_EXTRA_SLOTS : 0) + (backpack ? BACKPACK_EXTRA_SLOTS : 0) + (passBag ? 10 : 0);
+}
+
+async function expireBattlePassBag(db, userId) {
+  const user = await db.prepare(
+    "SELECT pass_bag_until, pass_bag_start_slot, pass_bag_end_slot, vip_permanent, vip_until, backpack_until FROM users WHERE telegram_id = ?",
+  ).bind(userId).first();
+  const now = Math.floor(Date.now() / 1000);
+  const expiresAt = Number(user?.pass_bag_until || 0);
+  const start = Number(user?.pass_bag_start_slot || 0);
+  const end = Number(user?.pass_bag_end_slot || 0);
+  if (!expiresAt || expiresAt > now || !start || end < start) return;
+  const inventory = await db.prepare("SELECT slot, item_id, uses_left, expires_at FROM inventory WHERE telegram_id = ? ORDER BY slot").bind(userId).all();
+  const allRows = inventory.results || [];
+  const bagRows = allRows.filter((row) => Number(row.slot) >= start && Number(row.slot) <= end);
+  const bagSlots = new Set(bagRows.map((row) => Number(row.slot)));
+  const vip = Number(user.vip_permanent || 0) === 1 || Number(user.vip_until || 0) > now;
+  const backpack = Number(user.backpack_until || 0) > now;
+  const capacity = BASE_SLOTS + (vip ? VIP_EXTRA_SLOTS : 0) + (backpack ? BACKPACK_EXTRA_SLOTS : 0);
+  const otherRows = allRows.filter((row) => !bagSlots.has(Number(row.slot)));
+  const occupied = new Set(otherRows.filter((row) => Number(row.slot) <= capacity).map((row) => Number(row.slot)));
+  const freeSlots = [];
+  for (let slot = 1; slot <= capacity; slot += 1) if (!occupied.has(slot)) freeSlots.push(slot);
+  const overflow = otherRows.filter((row) => Number(row.slot) > capacity);
+  const moved = overflow.slice(0, freeSlots.length);
+  const giftRows = [...bagRows, ...overflow.slice(freeSlots.length)];
+  const statements = [];
+  for (const row of [...bagRows, ...overflow]) statements.push(db.prepare("DELETE FROM inventory WHERE telegram_id = ? AND slot = ?").bind(userId, Number(row.slot)));
+  for (let index = 0; index < moved.length; index += 1) {
+    const row = moved[index];
+    statements.push(db.prepare("INSERT INTO inventory (telegram_id, slot, item_id, uses_left, expires_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(userId, freeSlots[index], row.item_id, row.uses_left ?? null, row.expires_at ?? null));
+  }
+  if (giftRows.length) {
+    const items = giftRows.map((row) => ({ item_id: row.item_id, uses_left: row.uses_left ?? null, expires_at: row.expires_at ?? null }));
+    statements.push(db.prepare("INSERT INTO battle_pass_gifts (telegram_id, items_json, created_at) VALUES (?, ?, ?)").bind(userId, JSON.stringify(items), now));
+  }
+  statements.push(db.prepare("UPDATE users SET pass_bag_until = 0, pass_bag_start_slot = 0, pass_bag_end_slot = 0 WHERE telegram_id = ? AND pass_bag_until = ?").bind(userId, expiresAt));
+  if (statements.length) await db.batch(statements);
+}
+
+async function openBattlePassBagGift(db, userId, giftId) {
+  if (!Number.isInteger(giftId) || giftId <= 0) return "Подарок не найден.";
+  const gift = await db.prepare("SELECT items_json FROM battle_pass_gifts WHERE gift_id = ? AND telegram_id = ?").bind(giftId, userId).first();
+  if (!gift) return "Этот подарок уже открыт или не принадлежит тебе.";
+  let items;
+  try { items = JSON.parse(gift.items_json); } catch { items = []; }
+  if (!Array.isArray(items) || !items.length) return "Подарок пуст. Его можно удалить без потери предметов.";
+  const free = await listFreeSlots(db, userId, 0);
+  if (free.length < items.length) return "Нужно " + items.length + " свободных слотов, сейчас доступно " + free.length + ". Освободи место — подарок останется у тебя.";
+  const statements = [db.prepare("DELETE FROM battle_pass_gifts WHERE gift_id = ? AND telegram_id = ?").bind(giftId, userId)];
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    statements.push(db.prepare("INSERT INTO inventory (telegram_id, slot, item_id, uses_left, expires_at) SELECT ?, ?, ?, ?, ? WHERE changes() > 0")
+      .bind(userId, free[index], String(item.item_id), item.uses_left ?? null, item.expires_at ?? null));
+  }
+  const result = await db.batch(statements);
+  if (!Number(result[0]?.meta?.changes || 0) || result.slice(1).some((row) => !Number(row.meta?.changes || 0))) return "Не удалось безопасно открыть подарок. Его содержимое сохранено.";
+  return "🎁 Подарок открыт! Возвращено предметов: " + items.length + ". Слоты: " + free.slice(0, items.length).join(", ") + ".";
 }
 
 async function firstFreeSlot(db, userId) {
@@ -1197,6 +1311,9 @@ export async function getPlayerAIContext(db, userId) {
   if (Number(user.vip_permanent || 0) === 1) effects.push("VIP: постоянно");
   else if (Number(user.vip_until || 0) > now) effects.push("VIP: ещё " + remaining(user.vip_until));
   if (Number(user.backpack_until || 0) > now) effects.push("Дополнительные слоты рюкзака: ещё " + remaining(user.backpack_until));
+  if (Number(user.pass_bag_until || 0) > now) effects.push("Мешок с подарками: +10 слотов ещё " + remaining(user.pass_bag_until));
+  if (Number(user.pass_luck_until || 0) > now) effects.push("Удача: +" + Number(user.pass_luck_percent || 0) + "%, ещё " + remaining(user.pass_luck_until));
+  if (Number(user.pass_next_work_bonus || 0) > 0) effects.push("Сосулька: +" + Number(user.pass_next_work_bonus) + "🌀 и ×" + Number(user.pass_next_work_multiplier || 2) + " к следующей работе");
   if (Number(user.rubber_band_until || 0) > now) effects.push("Резинка: активна ещё " + remaining(user.rubber_band_until));
   if (Number(user.chef_buff_until || 0) > now) effects.push("Усиление повара: +15% к выплате за работу, ещё " + remaining(user.chef_buff_until));
   if (Number(user.work_bonus_until || 0) > now) effects.push("Временный бонус к работе: +" + Number(user.work_bonus_amount || 0) + "🌀, ещё " + remaining(user.work_bonus_until));
