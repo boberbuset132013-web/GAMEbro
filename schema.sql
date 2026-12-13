@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS users (
   work_bonus_amount INTEGER NOT NULL DEFAULT 0,
   work_flat_until INTEGER NOT NULL DEFAULT 0,
   work_flat_amount INTEGER NOT NULL DEFAULT 0,
+  work_multiplier_until INTEGER NOT NULL DEFAULT 0,
+  work_multiplier REAL NOT NULL DEFAULT 1,
   shop_discount_until INTEGER NOT NULL DEFAULT 0,
   shop_discount_pct INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
