@@ -1377,8 +1377,7 @@ async function handleStart(message,user,env,startPayload = "") {
       "✅ <b>Личный доступ GAMEbro подключён!</b>\n\n" +
       playerLink + userTag + ", теперь можешь продолжить прямо в этой группе.\n\n" +
       instruction + "\n\n" +
-      "Другие команды здесь: <code>меню</code>, <code>работать</code>, <code>профиль</code>, " +
-      "<code>магазин</code>, <code>инвентарь</code>, <code>ачивки</code>, <code>топ</code>, <code>дуэль</code>.\n" +
+      "Команды группы: <code>меню</code>, <code>работать</code>, <code>профиль</code>.\n" +
       "Повторно открывать личный чат для этой группы не нужно.");
   } catch (error) {
     console.error("Could not link source group after /start:",error?.message || "Unknown error");
