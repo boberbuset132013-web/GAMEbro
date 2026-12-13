@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SHOP_RANDOM_BOXES_ENABLED, buildShopBoxesText, isStoreMessage, redeemPromoReward, resolveGiftReward } from "../src/store.js";
+import { SHOP_RANDOM_BOXES_ENABLED, buildShopBoxesText, isStoreMessage, redeemPromoReward, resolveBoxRewards, resolveDimentorFoodSet, resolveGiftReward } from "../src/store.js";
 
 test("the shop exposes fixed-price products only", () => {
   assert.equal(SHOP_RANDOM_BOXES_ENABLED, true);
@@ -9,9 +9,23 @@ test("the shop exposes fixed-price products only", () => {
 test("small and big gifts only resolve to inventory items, never points", () => {
   const small = new Set(Array.from({length:1000},(_,i)=>resolveGiftReward("small_gift",i/1000)));
   const big = new Set(Array.from({length:1000},(_,i)=>resolveGiftReward("big_gift",i/1000)));
-  assert.deepEqual([...small].sort(),["chocolate","coffee","energy","flashka","lemonade"].sort());
-  assert.deepEqual([...big].sort(),["energy","flashka","glasses","laptop","lemonade","mirror","pistol","wand"].sort());
+  assert.deepEqual([...small].sort(),["bear","chocolate","clover","coffee","coin","energy","flashka","lemonade"].sort());
+  assert.deepEqual([...big].sort(),["beer","clover","coin","energy","flashka","lemonade","pistol","tea"].sort());
   assert.throws(()=>resolveGiftReward("small_gift",1),RangeError);
+});
+
+test("legacy item boxes keep their exact source pools and award three items", () => {
+  assert.deepEqual(resolveBoxRewards("iron_box",[0,0.21,0.81]),["laptop","milkshake","dimentor_tea"]);
+  assert.deepEqual(resolveBoxRewards("drinks_box",[0,0.41,0.99]),["tea","lemonade","milkshake"]);
+  assert.deepEqual(resolveBoxRewards("mystery_box",[0,0.5,0.99]),["pills_jar","mirror","chaos_potion"]);
+  assert.deepEqual(resolveBoxRewards("food_set"),["dimentor_food_set"]);
+  assert.throws(()=>resolveBoxRewards("not_a_box"),RangeError);
+});
+
+test("Dimentor food set uses the old weighted three-item pool", () => {
+  assert.deepEqual(resolveDimentorFoodSet([0,0.26,0.99]),["dimentor_burger","dimentor_sandwich","spaghetti"]);
+  assert.equal(resolveDimentorFoodSet([0.1,0.2,0.3]).length,3);
+  assert.throws(()=>resolveDimentorFoodSet([0,1,0]),RangeError);
 });
 
 test("gift catalog describes item drops and never promises point payouts", () => {
@@ -20,6 +34,9 @@ test("gift catalog describes item drops and never promises point payouts", () =>
   assert.match(text,/<b>Маленький подарок<\/b> · <b>590🌀<\/b>/);
   assert.match(text,/<b>Большой подарок<\/b> · <b>3 000🌀<\/b>/);
   assert.match(text,/Пистолет/);
+  assert.match(text,/Бургер Диментора/);
+  assert.match(text,/Комплект еды Диментора/);
+  assert.match(text,/Аптечка/);
   assert.match(text,/Очки за открытие не начисляются/);
   assert.doesNotMatch(text,/\+700|\+4 500|гарантированно/);
   for(const expected of ["Железный ящик","1 500🌀","Короб напитков","2 500🌀","Таинственный бокс","8 000🌀","Комплект еды","3 500🌀"]) {
