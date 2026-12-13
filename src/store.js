@@ -23,7 +23,7 @@ const CATALOG = {
   lollipop: { emoji: "🍭", title: "Леденец", description: "−8 минут к перезарядке работы. Старый бонус промо-шанса и игр пока не подключён." },
   soda_hat: { emoji: "🧢", title: "Шапка", description: "Работа доступна в 2 раза быстрее и +300 к награде" },
   chef_hat: { emoji: "👨‍🍳", title: "Повар", description: "После съедобного предмета: +50🌀 и +15% к выплатам за работу на 10 минут" },
-  moon_medallion: { emoji: "🌕", title: "Медальон тыквенной луны", description: "Сокращает перезарядку работы на 5 минут; старый бонус удачи относится к удалённым режимам." },
+  moon_medallion: { emoji: "🌕", title: "Медальон тыквенной луны", description: "+500🌀 к работе и −5 минут к перезарядке. Старый бонус удачи не подключён." },
   golden_coin: { emoji: "🪙", title: "Золотая монетка", description: "Экипируемый предмет: −12% к покупкам в магазине и +250🌀 к работе." },
   // Обычные предметы из переданного items.py. Эффекты старого бота здесь не предполагаются.
   bear: { emoji: "🧸", title: "Плюшевый медведь" },
@@ -54,7 +54,7 @@ const CATALOG = {
   beer: { emoji: "🍺", title: "Пивасик", description: "+150🌀 к каждой работе на 15 минут." },
   pills_jar: { emoji: "💊", title: "Банка таблеток", description: "5 использований: каждое сокращает таймер работы на 10 минут. Эффект рулетки не переносится." },
   dice_of_fate: { emoji: "🎲", title: "Кость судьбы", description: "Старое изменение баланса с выигрышем/потерей отключено; предмет сохраняется." },
-  crystal_ball: { emoji: "🔮", title: "Хрустальный шар", description: "Старый случайный эффект пока не подключён; предмет сохраняется." },
+  crystal_ball: { emoji: "🔮", title: "Хрустальный шар", description: "Случайное предсказание; 20% шанс получить +500🌀." },
   chaos_potion: { emoji: "🧪", title: "Зелье хаоса", description: "Старые эффекты удачи и промокодов пока не подключены; предмет сохраняется." },
   dimentor_food_set: { emoji: "🍽️", title: "Комплект еды Диментора", description: "При использовании выдаёт три случайных блюда по весам из старого items.py." },
   kfc_wings_box: { emoji: "🍗", title: "Бокс крылышек из КФС", description: "+300🌀 к каждой работе на 30 минут. Старый бонус шанса промокода не переносится." },
@@ -874,7 +874,21 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   if (item === "golden_coin" || item === "moon_medallion") {
     return await equipPerk(env,chatId,userId,slot,item,fromButton,true);
   }
-  if (item === "dice_of_fate" || item === "crystal_ball" || item === "chaos_potion") {
+  if (item === "crystal_ball") {
+    const predictions=[
+      "Ты найдёшь что-то потерянное...",
+      "Впереди тебя ждёт неожиданная встреча.",
+      "Скоро придёт удача, но не туда, где ждёшь.",
+      "Кто-то наблюдает за тобой.",
+      "Завтра будет лучше, чем вчера.",
+      "Не доверяй первому улову.",
+    ];
+    if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Хрустальный шар уже использован.");
+    const won=Math.random()<0.20;
+    if(won) await db.prepare("UPDATE users SET balance=balance+500 WHERE telegram_id=?").bind(userId).run();
+    return await sendUseResult(env,chatId,fromButton,"🔮 "+predictions[Math.floor(Math.random()*predictions.length)]+(won?"\\n\\n✨ +500🌀":"\\n\\n💨 Шар помутнел."));
+  }
+  if (item === "dice_of_fate" || item === "chaos_potion") {
     return await replyUseError(env,chatId,fromButton,"Эффект этого предмета относился к удалённым игровым системам. Предмет сохранён и не потрачен.");
   }
   if (item === "bear" || item === "heart" || item === "tea" || item === "coin" || item === "clover") {
@@ -922,6 +936,8 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,labels[item]);
   }
   if (item === "dimentor_burger" || item === "dimentor_sandwich" || item === "dimentor_lunch" || item === "dimentor_coffee" || item === "dimentor_chocolate" || item === "dimentor_tea") {
+    if(item==="dimentor_sandwich" && (!await hasOwnedPerk(db,userId,"chef_hat") || String(user.equipped_item||"")!=="chef_hat"))
+      return await replyUseError(env,chatId,fromButton,"🥪 Старый бонус промокода недоступен, а перк «Повар» не экипирован. Предмет сохранён.");
     // The old sandwich promo-chance bonus is unavailable in this Worker; the item can still trigger the Chef perk below.
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     let message="";
