@@ -289,6 +289,7 @@ async function initializeStoreSchema(db) {
     ["work_bonus_until", "INTEGER NOT NULL DEFAULT 0"], ["work_bonus_amount", "INTEGER NOT NULL DEFAULT 0"],
     ["work_flat_until", "INTEGER NOT NULL DEFAULT 0"], ["work_flat_amount", "INTEGER NOT NULL DEFAULT 0"],
     ["work_multiplier_until", "INTEGER NOT NULL DEFAULT 0"], ["work_multiplier", "REAL NOT NULL DEFAULT 1"],
+    ["beer_bonus_until", "INTEGER NOT NULL DEFAULT 0"], ["kfc_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
     ["shop_discount_until", "INTEGER NOT NULL DEFAULT 0"], ["shop_discount_pct", "INTEGER NOT NULL DEFAULT 0"],
   ];
   for (const [name, definition] of effectColumns) {
@@ -814,13 +815,17 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     }
   }
   if (item === "beer") {
+    const cooldown=await effectiveWorkCooldown(db,userId,Date.now());
+    const work=await db.prepare("SELECT last_work_at FROM users WHERE telegram_id=?").bind(userId).first();
+    const last=Number(work?.last_work_at||0);
+    if(last && last+cooldown>Date.now()) return await replyUseError(env,chatId,fromButton,"🍺 Пиво можно использовать, когда работа уже доступна. Предмет сохранён.");
     if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    await setFlatWorkBonus(db,userId,150,15*60);
+    await db.prepare("UPDATE users SET beer_bonus_until=MAX(beer_bonus_until,?) WHERE telegram_id=?").bind(Math.floor(Date.now()/1000)+15*60,userId).run();
     return await sendUseResult(env,chatId,fromButton,"🍺 +150🌀 к каждой работе на 15 минут.");
   }
   if (item === "kfc_wings_box") {
     if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    await setFlatWorkBonus(db,userId,300,30*60);
+    await db.prepare("UPDATE users SET kfc_bonus_until=MAX(kfc_bonus_until,?) WHERE telegram_id=?").bind(Math.floor(Date.now()/1000)+30*60,userId).run();
     return await sendUseResult(env,chatId,fromButton,"🍗 +300🌀 к каждой работе на 30 минут. Старый бонус к шансу промокода не переносится: в текущей версии такого случайного дропа нет.");
   }
   if (item === "pills_jar") {
@@ -1111,7 +1116,7 @@ async function getStoreUser(db, userId) {
   const user = await db.prepare(
     "SELECT telegram_id, balance, gold, gold_bits, equipped_item, vip_permanent, vip_until, " +
     "blue_check, backpack_until, rubber_band_until, chef_buff_until, work_bonus_until, work_bonus_amount, " +
-    "work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, shop_discount_until, shop_discount_pct FROM users WHERE telegram_id = ?",
+    "work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until, shop_discount_until, shop_discount_pct FROM users WHERE telegram_id = ?",
   ).bind(userId).first();
   if (!user) throw new Error("Player profile does not exist.");
   return user;
@@ -1180,6 +1185,8 @@ export async function getPlayerAIContext(db, userId) {
   if (Number(user.work_bonus_until || 0) > now) effects.push("Временный бонус к работе: +" + Number(user.work_bonus_amount || 0) + "🌀, ещё " + remaining(user.work_bonus_until));
   if (Number(user.work_flat_until || 0) > now) effects.push("Фиксированная прибавка к работе: +" + Number(user.work_flat_amount || 0) + "🌀, ещё " + remaining(user.work_flat_until));
   if (Number(user.work_multiplier_until || 0) > now) effects.push("Множитель работы: ×" + Number(user.work_multiplier || 1) + ", ещё " + remaining(user.work_multiplier_until));
+  if (Number(user.beer_bonus_until || 0) > now) effects.push("Пиво: +150🌀 к работе, ещё " + remaining(user.beer_bonus_until));
+  if (Number(user.kfc_bonus_until || 0) > now) effects.push("Бокс крылышек: +300🌀 к работе, ещё " + remaining(user.kfc_bonus_until));
   if (Number(user.shop_discount_until || 0) > now) effects.push("Скидка магазина: " + Number(user.shop_discount_pct || 0) + "%, ещё " + remaining(user.shop_discount_until));
   if (effects.length === 1) effects.push("Другие временные эффекты: не обнаружены");
 
