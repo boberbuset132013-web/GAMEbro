@@ -6,19 +6,31 @@ test("the shop exposes fixed-price products only", () => {
   assert.equal(SHOP_RANDOM_BOXES_ENABLED, true);
 });
 
-test("small and big gifts only resolve to inventory items, never points", () => {
-  const small = new Set(Array.from({length:1000},(_,i)=>resolveGiftReward("small_gift",i/1000)));
-  const big = new Set(Array.from({length:1000},(_,i)=>resolveGiftReward("big_gift",i/1000)));
-  assert.deepEqual([...small].sort(),["bear","chocolate","clover","coffee","coin","energy","flashka","lemonade"].sort());
-  assert.deepEqual([...big].sort(),["beer","clover","coin","energy","flashka","lemonade","pistol","tea"].sort());
+test("small and big gifts preserve original point and item reward probabilities", () => {
+  const small = Array.from({length:1000},(_,i)=>resolveGiftReward("small_gift",i/1000));
+  const big = Array.from({length:1000},(_,i)=>resolveGiftReward("big_gift",i/1000));
+  assert.equal(small.filter((reward)=>reward.type==="points").length,320);
+  assert.equal(big.filter((reward)=>reward.type==="points").length,280);
+  assert.deepEqual(
+    [...new Set(small.filter((reward)=>reward.type==="item").map((reward)=>reward.item))].sort(),
+    ["bear","chocolate","clover","coffee","coin","energy","flashka","lemonade"].sort(),
+  );
+  assert.deepEqual(
+    [...new Set(big.filter((reward)=>reward.type==="item").map((reward)=>reward.item))].sort(),
+    ["beer","clover","coin","energy","flashka","lemonade","pistol","tea"].sort(),
+  );
+  assert.deepEqual(resolveGiftReward("small_gift",0,0),{type:"points",amount:500});
+  assert.deepEqual(resolveGiftReward("small_gift",0,0.999999),{type:"points",amount:900});
+  assert.deepEqual(resolveGiftReward("big_gift",0,0),{type:"points",amount:3800});
+  assert.deepEqual(resolveGiftReward("big_gift",0,0.999999),{type:"points",amount:5900});
   assert.throws(()=>resolveGiftReward("small_gift",1),RangeError);
 });
 
 test("legacy item boxes keep their exact source pools and award three items", () => {
-  assert.deepEqual(resolveBoxRewards("iron_box",[0,0.21,0.81]),["laptop","milkshake","dimentor_tea"]);
-  assert.deepEqual(resolveBoxRewards("drinks_box",[0,0.41,0.99]),["tea","lemonade","milkshake"]);
-  assert.deepEqual(resolveBoxRewards("mystery_box",[0,0.5,0.99]),["pills_jar","mirror","chaos_potion"]);
-  assert.deepEqual(resolveBoxRewards("food_set"),["dimentor_food_set"]);
+  assert.deepEqual(resolveBoxRewards("iron_box",[0,0.21,0.81]),[{type:"item",item:"laptop"},{type:"item",item:"milkshake"},{type:"item",item:"dimentor_tea"}]);
+  assert.deepEqual(resolveBoxRewards("drinks_box",[0,0.41,0.99]),[{type:"item",item:"tea"},{type:"item",item:"lemonade"},{type:"item",item:"milkshake"}]);
+  assert.deepEqual(resolveBoxRewards("mystery_box",[0,0.5,0.99]),[{type:"item",item:"pills_jar"},{type:"item",item:"mirror"},{type:"item",item:"chaos_potion"}]);
+  assert.deepEqual(resolveBoxRewards("food_set"),[{type:"item",item:"dimentor_food_set"}]);
   assert.throws(()=>resolveBoxRewards("not_a_box"),RangeError);
 });
 
@@ -28,7 +40,7 @@ test("Dimentor food set uses the old weighted three-item pool", () => {
   assert.throws(()=>resolveDimentorFoodSet([0,1,0]),RangeError);
 });
 
-test("gift catalog describes item drops and never promises point payouts", () => {
+test("gift catalog documents source point payouts and all item pools", () => {
   const text=buildShopBoxesText();
   assert.match(text,/БОКСЫ И ПОДАРКИ/);
   assert.match(text,/<b>Маленький подарок<\/b> · <b>590🌀<\/b>/);
@@ -36,8 +48,9 @@ test("gift catalog describes item drops and never promises point payouts", () =>
   assert.match(text,/Пистолет/);
   assert.match(text,/Бургер Диментора/);
   assert.match(text,/Комплект еды Диментора/);
-  assert.match(text,/Очки за открытие не начисляются/);
-  assert.doesNotMatch(text,/\+700|\+4 500|гарантированно/);
+  assert.match(text,/32%: \+500–900🌀/);
+  assert.match(text,/28%: \+3 800–5 900🌀/);
+  assert.match(text,/призовые очки сразу добавляются к балансу/);
   for(const expected of ["Железный ящик","1 500🌀","Короб напитков","2 500🌀","Таинственный бокс","8 000🌀","Комплект еды","3 500🌀"]) {
     assert.ok(text.includes(expected),"missing catalog content: "+expected);
   }
