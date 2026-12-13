@@ -28,6 +28,13 @@ CREATE TABLE IF NOT EXISTS users (
   kfc_bonus_until INTEGER NOT NULL DEFAULT 0,
   shop_discount_until INTEGER NOT NULL DEFAULT 0,
   shop_discount_pct INTEGER NOT NULL DEFAULT 0,
+  pass_bag_until INTEGER NOT NULL DEFAULT 0,
+  pass_bag_start_slot INTEGER NOT NULL DEFAULT 0,
+  pass_bag_end_slot INTEGER NOT NULL DEFAULT 0,
+  pass_next_work_bonus INTEGER NOT NULL DEFAULT 0,
+  pass_next_work_multiplier REAL NOT NULL DEFAULT 1,
+  pass_luck_until INTEGER NOT NULL DEFAULT 0,
+  pass_luck_percent INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -137,3 +144,27 @@ CREATE TABLE IF NOT EXISTS minesweeper_games (
   created_at INTEGER NOT NULL,
   last_activity_at INTEGER NOT NULL DEFAULT 0
 );
+
+
+CREATE TABLE IF NOT EXISTS battle_pass_progress (
+  telegram_id TEXT PRIMARY KEY,
+  snowflakes INTEGER NOT NULL DEFAULT 0,
+  tasks_json TEXT NOT NULL DEFAULT '[]',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS battle_pass_claims (
+  telegram_id TEXT NOT NULL,
+  slot INTEGER NOT NULL,
+  claimed_at INTEGER NOT NULL,
+  PRIMARY KEY (telegram_id, slot)
+);
+
+CREATE TABLE IF NOT EXISTS battle_pass_gifts (
+  gift_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  telegram_id TEXT NOT NULL,
+  items_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_battle_pass_gifts_user ON battle_pass_gifts(telegram_id, gift_id);
