@@ -895,7 +895,7 @@ async function handleWork(message, user, env) {
   const db = env.shop_db;
   const now = Date.now();
   const player = await db.prepare(
-    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount FROM users WHERE telegram_id = ?",
+    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier FROM users WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
   const storedPerk = String(player?.equipped_item || "");
   let equippedPerk = "";
@@ -916,6 +916,7 @@ async function handleWork(message, user, env) {
   let workCooldown = isVip ? 20 * 60 * 1000 : WORK_COOLDOWN_MS;
   if (equippedPerk === "soda_hat") workCooldown = Math.floor(workCooldown / 2);
   else if (equippedPerk === "lollipop") workCooldown = Math.max(60 * 1000, workCooldown - 8 * 60 * 1000);
+  else if (equippedPerk === "moon_medallion") workCooldown = Math.max(60 * 1000, workCooldown - 5 * 60 * 1000);
 
   // Reserve the cooldown atomically so two simultaneous messages cannot pay twice.
   const reservation = await db.prepare(
@@ -946,7 +947,7 @@ async function handleWork(message, user, env) {
   // Once the cooldown is ready, work is always credited. A failed random roll
   // must never consume the player's 30-minute attempt without a reward.
   const reward = randomInt(WORK_REWARD_MIN, WORK_REWARD_MAX);
-  const perkBonus = equippedPerk === "soda_hat" ? 300 : 0;
+  const perkBonus = equippedPerk === "soda_hat" ? 300 : equippedPerk === "golden_coin" ? 250 : 0;
   const medallionBonus = equippedPerk === "medallion"
     ? Math.round((reward + perkBonus) * 0.18)
     : 0;
@@ -954,11 +955,14 @@ async function handleWork(message, user, env) {
   const nextWorkBonus = Number(player?.work_bonus_until || 0) > nowSeconds ? Number(player?.work_bonus_amount || 0) : 0;
   const flatWorkBonus = Number(player?.work_flat_until || 0) > nowSeconds ? Number(player?.work_flat_amount || 0) : 0;
   const subtotal = reward + perkBonus + medallionBonus + nextWorkBonus + flatWorkBonus;
+  const workMultiplierActive = Number(player?.work_multiplier_until || 0) > nowSeconds;
+  const workMultiplier = workMultiplierActive ? Math.max(1, Number(player?.work_multiplier || 1)) : 1;
+  const multipliedSubtotal = Math.trunc(subtotal * workMultiplier);
   const chefBuffActive = Number(player?.chef_buff_until || 0) > nowSeconds;
-  const chefBuffBonus = chefBuffActive ? Math.round(subtotal * 0.15) : 0;
+  const chefBuffBonus = chefBuffActive ? Math.round(multipliedSubtotal * 0.15) : 0;
   // The work action itself pays 100–300 points. Perks and active boosts
   // are additional bonuses and must never be clipped by the base reward range.
-  const totalReward = Math.trunc(subtotal + chefBuffBonus);
+  const totalReward = Math.trunc(multipliedSubtotal + chefBuffBonus);
   const bonusTotal = totalReward - reward;
   const bonusExplanation = bonusTotal > 0
     ? "\n🎁 Бонусы от перков и усилений: +" + formatNumber(bonusTotal) + "🌀"
