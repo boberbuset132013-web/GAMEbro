@@ -73,21 +73,24 @@ export const SHOP_RANDOM_BOXES_ENABLED = true;
 
 const GIFT_REWARD_POOLS = Object.freeze({
   small_gift: Object.freeze([
+    { item: "bear", weight: 14 },
     { item: "coffee", weight: 14 },
     { item: "chocolate", weight: 11 },
     { item: "lemonade", weight: 9 },
-    { item: "energy", weight: 5 },
+    { item: "coin", weight: 6 },
     { item: "flashka", weight: 5 },
+    { item: "energy", weight: 5 },
+    { item: "clover", weight: 4 },
   ]),
   big_gift: Object.freeze([
+    { item: "tea", weight: 12 },
+    { item: "beer", weight: 11 },
     { item: "pistol", weight: 10 },
     { item: "lemonade", weight: 12 },
+    { item: "coin", weight: 7 },
     { item: "flashka", weight: 6 },
     { item: "energy", weight: 8 },
-    { item: "laptop", weight: 10 },
-    { item: "mirror", weight: 12 },
-    { item: "glasses", weight: 12 },
-    { item: "wand", weight: 10 },
+    { item: "clover", weight: 6 },
   ]),
 });
 
@@ -193,13 +196,16 @@ export function buildShopBoxesText() {
 async function buyBoxProduct(db,userId,sku) {
   const product=BOX_PRODUCTS[sku];
   if(!product)return null;
+  const user=await getStoreUser(db,userId);
+  const discount=String(user.equipped_item||"")==="golden_coin"?12:0;
+  const price=discount?Math.max(1,Math.floor(product.price*(100-discount)/100)):product.price;
   const slots=await listFreeSlots(db,userId,0);
   if(!slots.length)return {ok:false,message:"Инвентарь полон. Освободи слот перед покупкой.",page:"inventory"};
   const rewardItems=resolveBoxRewards(sku);
   if(slots.length<rewardItems.length)return {ok:false,message:"Нужно свободных слотов: "+rewardItems.length+".",page:"inventory"};
   const statements=[
     db.prepare("UPDATE users SET balance=balance-? WHERE telegram_id=? AND balance>=?")
-      .bind(product.price,userId,product.price),
+      .bind(price,userId,price),
   ];
   for(let i=0;i<rewardItems.length;i++) {
     statements.push(db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE changes()>0")
@@ -207,7 +213,7 @@ async function buyBoxProduct(db,userId,sku) {
   }
   try {
     const result=await db.batch(statements);
-    if(!Number(result[0]?.meta?.changes||0))return {ok:false,message:"Не хватает очков: нужно "+formatNumber(product.price)+"🌀.",page:"boxes"};
+    if(!Number(result[0]?.meta?.changes||0))return {ok:false,message:"Не хватает очков: нужно "+formatNumber(price)+"🌀.",page:"boxes"};
     if(rewardItems.some((_,i)=>!Number(result[i+1]?.meta?.changes||0))) {
       return {ok:false,message:"Не удалось сохранить все награды. Операция не завершена; проверь инвентарь.",page:"boxes"};
     }
@@ -215,7 +221,7 @@ async function buyBoxProduct(db,userId,sku) {
     return {
       ok:true,
       message:"Покупка завершена.",
-      rewardMessage:(product.type==="gift"?"🎁 <b>"+product.title+" открыт!</b>\n\nВыпало:\n":"📦 <b>"+product.title+"!</b>\n\nПолучено:\n")+rewardLines+"\n\n💸 Потрачено: −"+formatNumber(product.price)+"🌀",
+      rewardMessage:(product.type==="gift"?"🎁 <b>"+product.title+" открыт!</b>\n\nВыпало:\n":"📦 <b>"+product.title+"!</b>\n\nПолучено:\n")+rewardLines+"\n\n💸 Потрачено: −"+formatNumber(price)+"🌀"+(discount?"\n🪙 Скидка золотой монетки: 12%":""),
       rewardAlert:"🎉 Выпало:\n"+rewardItems.map(itemLabel).join("\n"),
       page:"boxes",
     };
@@ -975,9 +981,21 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,"💾 Скопирован предмет: "+itemLabel(other.item_id)+".");
   }
   if (item === "wand") {
-    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    await db.prepare("UPDATE users SET balance=balance+300 WHERE telegram_id=?").bind(userId).run();
-    return await sendUseResult(env,chatId,fromButton,"🪄 Волшебная палочка дала фиксированный бонус +300🌀.");
+    const pool=["bear","coffee","tea","beer","chocolate","pistol","lemonade","coin","flashka","energy","clover","laptop","milkshake","heart","dimentor_tea","dimentor_food_set","dimentor_burger","dimentor_sandwich","dimentor_lunch","dimentor_coffee","dimentor_chocolate","spaghetti","package_items","mirror","suspicious_eye","glasses","dice_of_fate","crystal_ball","chaos_potion","pills_jar","kfc_wings_box","first_aid_kit","yellow_light_jar","yellow_light_barrel","magnet","pokofon","golden_coin","t_488","glitch"];
+    const free=await listFreeSlots(db,userId,slot);
+    if(free.length<2)return await replyUseError(env,chatId,fromButton,"🪄 Для волшебной палочки нужны 2 свободных слота. Предмет сохранён.");
+    const rewards=[pool[Math.floor(Math.random()*pool.length)],pool[Math.floor(Math.random()*pool.length)]];
+    try {
+      const statements=[db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id='wand'").bind(userId,slot)];
+      for(let index=0;index<2;index++) statements.push(db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE changes()>0").bind(userId,free[index],rewards[index]));
+      const results=await db.batch(statements);
+      if(!Number(results[0]?.meta?.changes||0)||results.slice(1).some(result=>!Number(result?.meta?.changes||0)))
+        return await replyUseError(env,chatId,fromButton,"Не удалось безопасно использовать палочку. Проверь инвентарь перед повторной попыткой.");
+      return await sendUseResult(env,chatId,fromButton,"🪄 Палочка создала два предмета:\\n• "+itemLabel(rewards[0])+" → слот "+free[0]+"\\n• "+itemLabel(rewards[1])+" → слот "+free[1]);
+    } catch(error) {
+      console.error("Wand item creation failed:",error?.message||"Unknown error");
+      return await replyUseError(env,chatId,fromButton,"Не удалось создать предметы. Исходный предмет сохранён, если транзакция была отменена базой.");
+    }
   }
   if (item === "mirror") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Зеркало уже использовано.");
