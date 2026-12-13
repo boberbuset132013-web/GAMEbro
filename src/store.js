@@ -23,6 +23,8 @@ const CATALOG = {
   lollipop: { emoji: "🍭", title: "Леденец", description: "−8 минут к перезарядке работы. Старый бонус промо-шанса и игр пока не подключён." },
   soda_hat: { emoji: "🧢", title: "Шапка", description: "Работа доступна в 2 раза быстрее и +300 к награде" },
   chef_hat: { emoji: "👨‍🍳", title: "Повар", description: "После съедобного предмета: +50🌀 и +15% к выплатам за работу на 10 минут" },
+  moon_medallion: { emoji: "🌕", title: "Медальон тыквенной луны", description: "Старое сокращение таймера работы на 5 минут; бонус удачи относится к удалённым режимам." },
+  golden_coin: { emoji: "🪙", title: "Золотая монетка", description: "Старый перк: −12% в магазине и +250🌀 к работе. Нужна отдельная выдача перка." },
   // Обычные предметы из переданного items.py. Эффекты старого бота здесь не предполагаются.
   bear: { emoji: "🧸", title: "Плюшевый медведь" },
   coffee: { emoji: "☕", title: "Кофе" },
@@ -48,8 +50,14 @@ const CATALOG = {
   mirror: { emoji: "🪞", title: "Зеркало" },
   suspicious_eye: { emoji: "👁️", title: "Подозрительно выглядящий глаз" },
   glasses: { emoji: "👓", title: "Очки" },
-  pistol: { emoji: "🔫", title: "Пистолет" },
-  kfc_wings_box: { emoji: "🍗", title: "Бокс крылышек из КФС" },
+  pistol: { emoji: "🔫", title: "Пистолет", description: "Старый игровой эффект отключён; предмет сохраняется." },
+  beer: { emoji: "🍺", title: "Пивасик", description: "+150🌀 к каждой работе на 15 минут." },
+  pills_jar: { emoji: "💊", title: "Банка таблеток", description: "5 использований: каждое сокращает таймер работы на 10 минут. Эффект рулетки не переносится." },
+  dice_of_fate: { emoji: "🎲", title: "Кость судьбы", description: "Старое изменение баланса с выигрышем/потерей отключено; предмет сохраняется." },
+  crystal_ball: { emoji: "🔮", title: "Хрустальный шар", description: "Старый случайный эффект пока не подключён; предмет сохраняется." },
+  chaos_potion: { emoji: "🧪", title: "Зелье хаоса", description: "Старые эффекты удачи и промокодов пока не подключены; предмет сохраняется." },
+  dimentor_food_set: { emoji: "🍽️", title: "Комплект еды Диментора", description: "При использовании выдаёт три случайных блюда по весам из старого items.py." },
+  kfc_wings_box: { emoji: "🍗", title: "Бокс крылышек из КФС", description: "+300🌀 к каждой работе на 30 минут. Старый бонус шанса промокода не переносится." },
   first_aid_kit: { emoji: "🧰", title: "Аптечка" },
   yellow_light_jar: { emoji: "🫙", title: "Банка с жёлтым светом" },
   yellow_light_barrel: { emoji: "🛢️", title: "Бочка с жёлтым светом" },
@@ -84,13 +92,25 @@ const GIFT_REWARD_POOLS = Object.freeze({
   ]),
 });
 
+const DRINKS_POOL = Object.freeze(["tea", "beer", "lemonade", "coffee", "milkshake"]);
+const IRON_BOX_POOL = Object.freeze(["laptop", "milkshake", "wand", "heart", "dimentor_tea"]);
+const MYSTERY_BOX_POOL = Object.freeze(["pills_jar", "suspicious_eye", "dice_of_fate", "mirror", "crystal_ball", "chaos_potion"]);
+const DIMENTOR_FOOD_WEIGHTS = Object.freeze([
+  { item: "dimentor_burger", weight: 25 },
+  { item: "dimentor_sandwich", weight: 25 },
+  { item: "dimentor_lunch", weight: 18 },
+  { item: "dimentor_coffee", weight: 15 },
+  { item: "dimentor_chocolate", weight: 8 },
+  { item: "dimentor_tea", weight: 6 },
+  { item: "spaghetti", weight: 3 },
+]);
 const BOX_PRODUCTS = Object.freeze({
   small_gift: { title: "Маленький подарок", price: 590, type: "gift" },
   big_gift: { title: "Большой подарок", price: 3000, type: "gift" },
-  iron_box: { title: "Железный ящик", price: 1500, type: "bundle", items: ["bear","coffee","chocolate"] },
-  drinks_box: { title: "Короб напитков", price: 2500, type: "bundle", items: ["coffee","tea","lemonade"] },
-  mystery_box: { title: "Таинственный бокс", price: 8000, type: "bundle", items: ["mirror","glasses","wand"] },
-  food_set: { title: "Комплект еды (3 шт.)", price: 3500, type: "bundle", items: ["chocolate","lemonade","coffee"] },
+  iron_box: { title: "Железный ящик", price: 1500, type: "pool", pool: IRON_BOX_POOL, count: 3 },
+  drinks_box: { title: "Короб напитков", price: 2500, type: "pool", pool: DRINKS_POOL, count: 3 },
+  mystery_box: { title: "Таинственный бокс", price: 8000, type: "pool", pool: MYSTERY_BOX_POOL, count: 3 },
+  food_set: { title: "Комплект еды Диментора", price: 3500, type: "bundle", items: ["dimentor_food_set"] },
 });
 
 export function resolveGiftReward(sku, randomValue) {
@@ -108,24 +128,66 @@ export function resolveGiftReward(sku, randomValue) {
   return pool[pool.length - 1].item;
 }
 
+function chooseFromPool(pool, randomValue) {
+  if (!Array.isArray(pool) || pool.length === 0) throw new RangeError("Reward pool is empty.");
+  if (typeof randomValue !== "number" || randomValue < 0 || randomValue >= 1) {
+    throw new RangeError("randomValue must be in [0,1).");
+  }
+  return pool[Math.min(pool.length - 1, Math.floor(randomValue * pool.length))];
+}
+
+export function resolveBoxRewards(sku, randomValues = null) {
+  const product = BOX_PRODUCTS[sku];
+  if (!product) throw new RangeError("Unknown box type.");
+  if (product.type === "gift") return [resolveGiftReward(sku, randomValues?.[0] ?? Math.random())];
+  if (product.type === "bundle") return [...product.items];
+  const values = Array.isArray(randomValues) ? randomValues : [];
+  const result = [];
+  for (let index = 0; index < product.count; index += 1) {
+    result.push(chooseFromPool(product.pool, values[index] ?? Math.random()));
+  }
+  return result;
+}
+
+export function resolveDimentorFoodSet(randomValues = null) {
+  const values = Array.isArray(randomValues) ? randomValues : [];
+  const total = DIMENTOR_FOOD_WEIGHTS.reduce((sum, entry) => sum + entry.weight, 0);
+  return [0, 1, 2].map((index) => {
+    const randomValue = values[index] ?? Math.random();
+    if (typeof randomValue !== "number" || randomValue < 0 || randomValue >= 1) {
+      throw new RangeError("randomValue must be in [0,1).");
+    }
+    let cursor = randomValue * total;
+    for (const entry of DIMENTOR_FOOD_WEIGHTS) {
+      cursor -= entry.weight;
+      if (cursor < 0) return entry.item;
+    }
+    return DIMENTOR_FOOD_WEIGHTS[DIMENTOR_FOOD_WEIGHTS.length - 1].item;
+  });
+}
+
 export function buildShopBoxesText() {
   const small = GIFT_REWARD_POOLS.small_gift.map(({item}) => itemLabel(item)).join(", ");
   const big = GIFT_REWARD_POOLS.big_gift.map(({item}) => itemLabel(item)).join(", ");
-  return "📦 <b>БОКСЫ И ПОДАРКИ</b>\n" +
-    "━━━━━━━━━━━━━━━━━━\n\n" +
-    "🎁 <b>Маленький подарок</b> · <b>590🌀</b>\n" +
-    "<i>Один случайный предмет:</i> " + small + "\n\n" +
-    "🎁 <b>Большой подарок</b> · <b>3 000🌀</b>\n" +
-    "<i>Один случайный предмет:</i> " + big + "\n\n" +
-    "🧱 <b>Железный ящик</b> · <b>1 500🌀</b>\n" +
-    "Три предмета: 🧸 медведь, ☕ кофе и 🍫 шоколад\n\n" +
-    "🥤 <b>Короб напитков</b> · <b>2 500🌀</b>\n" +
-    "☕ Кофе · 🍵 Чай · 🥤 Лимонад\n\n" +
-    "📦 <b>Таинственный бокс</b> · <b>8 000🌀</b>\n" +
-    "🪞 Зеркало · 👓 Очки · 🪄 Волшебная палочка\n\n" +
-    "🍽️ <b>Комплект еды</b> · <b>3 500🌀</b>\n" +
-    "🍫 Шоколад · 🥤 Лимонад · ☕ Кофе\n\n" +
-    "━━━━━━━━━━━━━━━━━━\n" +
+  const iron = IRON_BOX_POOL.map(itemLabel).join(" · ");
+  const drinks = DRINKS_POOL.map(itemLabel).join(" · ");
+  const mystery = MYSTERY_BOX_POOL.map(itemLabel).join(" · ");
+  const foods = DIMENTOR_FOOD_WEIGHTS.map(({item,weight}) => itemLabel(item) + " (" + weight + "%)").join(" · ");
+  return "📦 <b>БОКСЫ И ПОДАРКИ</b>\\n" +
+    "━━━━━━━━━━━━━━━━━━\\n\\n" +
+    "🎁 <b>Маленький подарок</b> · <b>590🌀</b>\\n" +
+    "<i>Один случайный предмет:</i> " + small + "\\n\\n" +
+    "🎁 <b>Большой подарок</b> · <b>3 000🌀</b>\\n" +
+    "<i>Один случайный предмет:</i> " + big + "\\n\\n" +
+    "🧱 <b>Железный ящик</b> · <b>1 500🌀</b>\\n" +
+    "<i>Три случайных предмета из пула:</i> " + iron + "\\n\\n" +
+    "🥤 <b>Короб напитков</b> · <b>2 500🌀</b>\\n" +
+    "<i>Три случайных напитка:</i> " + drinks + "\\n\\n" +
+    "📦 <b>Таинственный бокс</b> · <b>8 000🌀</b>\\n" +
+    "<i>Три случайных предмета:</i> " + mystery + "\\n\\n" +
+    "🍽️ <b>Комплект еды Диментора</b> · <b>3 500🌀</b>\\n" +
+    "Один комплект. При использовании выдаёт три случайных блюда:\\n" + foods + "\\n\\n" +
+    "━━━━━━━━━━━━━━━━━━\\n" +
     "🎒 Все награды поступают в инвентарь. Очки за открытие не начисляются.";
 }
 
@@ -134,7 +196,7 @@ async function buyBoxProduct(db,userId,sku) {
   if(!product)return null;
   const slots=await listFreeSlots(db,userId,0);
   if(!slots.length)return {ok:false,message:"Инвентарь полон. Освободи слот перед покупкой.",page:"inventory"};
-  const rewardItems=product.type==="gift" ? [resolveGiftReward(sku,Math.random())] : product.items;
+  const rewardItems=resolveBoxRewards(sku);
   if(slots.length<rewardItems.length)return {ok:false,message:"Нужно свободных слотов: "+rewardItems.length+".",page:"inventory"};
   const statements=[
     db.prepare("UPDATE users SET balance=balance-? WHERE telegram_id=? AND balance>=?")
@@ -148,8 +210,7 @@ async function buyBoxProduct(db,userId,sku) {
     const result=await db.batch(statements);
     if(!Number(result[0]?.meta?.changes||0))return {ok:false,message:"Не хватает очков: нужно "+formatNumber(product.price)+"🌀.",page:"boxes"};
     if(rewardItems.some((_,i)=>!Number(result[i+1]?.meta?.changes||0))) {
-      await db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?").bind(product.price,userId).run();
-      return {ok:false,message:"Не удалось сохранить награду. Очки возвращены.",page:"boxes"};
+      return {ok:false,message:"Не удалось сохранить все награды. Операция не завершена; проверь инвентарь.",page:"boxes"};
     }
     const rewardLines=rewardItems.map((id,i)=>(i+1)+". "+itemLabel(id)+" → слот "+slots[i]).join("\n");
     return {
@@ -687,7 +748,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   const user = await getStoreUser(db, userId);
   const now = Math.floor(Date.now() / 1000);
 
-  if (["beer","pills_jar","dice_of_fate","crystal_ball","chaos_potion","small_gift_box","big_gift_box","mystery_box","iron_box","drinks_box","dimentor_food_set"].includes(item)) {
+  if (["beer","pills_jar","dice_of_fate","crystal_ball","chaos_potion","small_gift_box","big_gift_box","mystery_box","iron_box","drinks_box"].includes(item)) {
     return await replyUseError(env,chatId,fromButton,"Этот старый предмет больше не поддерживается и не будет израсходован.");
   }
   if (item === "pistol") {
