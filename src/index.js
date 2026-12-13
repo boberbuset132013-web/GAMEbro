@@ -10,7 +10,7 @@ import { handleRouletteMessage } from "./roulette.js";
 import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats, processFishingBites } from "./fishing.js";
 import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessage, expireMinesweeperGames } from "./minesweeper.js";
 import { handleMineMessage, handleMineCallback, isMineMessage, processMineDrills } from "./mining.js";
-import { buildBattlePassMessage } from "./battlepass.js";
+import { addBattlePassSnowflakes, recordBattlePassActivity, sendBattlePassView, handleBattlePassCallback } from "./battlepass.js";
 
 const BOT_VERSION = "1.0.1";
 const BOT_DESCRIPTION = "❄🎄GAMEbro — бот для веселья в чатах!🎄❄\n\n☕ Версия: 1.0.1\n\n📢 Официальный канал: https://t.me/GAMEbro_news";
@@ -795,10 +795,27 @@ async function handleUpdate(update, env) {
     return;
   }
   if (command === "батл пасс") {
-    await sendMessage(env.BOT_TOKEN, message.chat.id, buildBattlePassMessage());
+    await sendBattlePassView(env, message.chat.id, message.from.id, message.editMessageId, "pass");
     return;
   }
   if (await handlePromoSessionInput(message, message.from, env)) return;
+
+  if (command === "профиль" || command === "мой профиль") await recordBattlePassActivity(env.shop_db,message.from.id,"profile");
+  if (isMineMessage(rawText) || command === "шахта") {
+    await recordBattlePassActivity(env.shop_db,message.from.id,"mine");
+    await recordBattlePassActivity(env.shop_db,message.from.id,"game");
+  }
+  if (isFishingMessage(rawText) || command === "рыбалка") {
+    await recordBattlePassActivity(env.shop_db,message.from.id,"fish");
+    await recordBattlePassActivity(env.shop_db,message.from.id,"game");
+  }
+  if (["кубы","рулетка","сапёр"].includes(command) || isMinesweeperMessage(rawText)) {
+    await recordBattlePassActivity(env.shop_db,message.from.id,"game");
+  }
+  if (command === "дуэль" || command === "дуэль на мечах") {
+    await recordBattlePassActivity(env.shop_db,message.from.id,"duel");
+    await recordBattlePassActivity(env.shop_db,message.from.id,"game");
+  }
 
   if (await handleMineMessage(message, env)) return;
 
@@ -1604,6 +1621,7 @@ async function dispatchCallbackQuery(query, env) {
     (query, env) => handleFishingCallback(query, env, awardAchievement),
     handleMinesweeperCallback,
     handleMineCallback,
+    handleBattlePassCallback,
     handleMenuCallback, handleDuelCallback, handleStoreCallback,
   ];
   try {
@@ -2182,6 +2200,7 @@ async function handleMenuCallback(query,env) {
         await handleMainMenu(fakeMessage,query.from,env);
         break;
       case "profile":
+        await recordBattlePassActivity(env.shop_db,query.from.id,"profile");
         await handleProfile(fakeMessage,query.from,env);
         break;
       case "shop":
