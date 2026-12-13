@@ -10,7 +10,7 @@ import { handleRouletteMessage } from "./roulette.js";
 import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats, processFishingBites } from "./fishing.js";
 import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessage, expireMinesweeperGames } from "./minesweeper.js";
 import { handleMineMessage, handleMineCallback, isMineMessage, processMineDrills } from "./mining.js";
-import { addBattlePassSnowflakes, recordBattlePassActivity, sendBattlePassView, handleBattlePassCallback } from "./battlepass.js";
+import { addBattlePassSnowflakes, recordBattlePassActivity, recordBattlePassActivities, sendBattlePassView, handleBattlePassCallback } from "./battlepass.js";
 
 const BOT_VERSION = "1.0.1";
 const BOT_DESCRIPTION = "❄🎄GAMEbro — бот для веселья в чатах!🎄❄\n\n☕ Версия: 1.0.1\n\n📢 Официальный канал: https://t.me/GAMEbro_news";
@@ -1026,8 +1026,7 @@ async function handleWork(message, user, env) {
   );
 
   await addBattlePassSnowflakes(db,user.id,50);
-  await recordBattlePassActivity(db,user.id,"work",1);
-  await recordBattlePassActivity(db,user.id,"work_points",totalReward);
+  await recordBattlePassActivities(db,user.id,[{event:"work",amount:1},{event:"work_points",amount:totalReward}]);
   await checkWorkAchievements(db, user.id, Number(row.work_count || 0), message.chat.id, env);
   await checkBalanceAchievements(db, user.id, message.chat.id, env);
 }
