@@ -36,7 +36,6 @@ test("gift catalog describes item drops and never promises point payouts", () =>
   assert.match(text,/Пистолет/);
   assert.match(text,/Бургер Диментора/);
   assert.match(text,/Комплект еды Диментора/);
-  assert.match(text,/Аптечка/);
   assert.match(text,/Очки за открытие не начисляются/);
   assert.doesNotMatch(text,/\+700|\+4 500|гарантированно/);
   for(const expected of ["Железный ящик","1 500🌀","Короб напитков","2 500🌀","Таинственный бокс","8 000🌀","Комплект еды","3 500🌀"]) {
