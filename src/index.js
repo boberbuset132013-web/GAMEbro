@@ -10,7 +10,7 @@ import { handleRouletteMessage } from "./roulette.js";
 import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats, processFishingBites } from "./fishing.js";
 import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessage, expireMinesweeperGames } from "./minesweeper.js";
 import { handleMineMessage, handleMineCallback, isMineMessage, processMineDrills } from "./mining.js";
-import { buildBattlePassMessage } from "./battlepass.js";
+import { addBattlePassSnowflakes, recordBattlePassActivity, recordBattlePassActivities, sendBattlePassView, handleBattlePassCallback } from "./battlepass.js";
 
 const BOT_VERSION = "1.0.1";
 const BOT_DESCRIPTION = "❄🎄GAMEbro — бот для веселья в чатах!🎄❄\n\n☕ Версия: 1.0.1\n\n📢 Официальный канал: https://t.me/GAMEbro_news";
@@ -594,6 +594,10 @@ async function initializeSchema(db) {
     ["transfer_count", "INTEGER NOT NULL DEFAULT 0"],
     ["login_streak", "INTEGER NOT NULL DEFAULT 0"],
     ["last_seen_day", "TEXT"],
+    ["work_multiplier_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["work_multiplier", "REAL NOT NULL DEFAULT 1"],
+    ["beer_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["kfc_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
   ];
 
   for (const [name, definition] of additions) {
@@ -791,10 +795,27 @@ async function handleUpdate(update, env) {
     return;
   }
   if (command === "батл пасс") {
-    await sendMessage(env.BOT_TOKEN, message.chat.id, buildBattlePassMessage());
+    await sendBattlePassView(env, message.chat.id, message.from.id, message.editMessageId, "pass");
     return;
   }
   if (await handlePromoSessionInput(message, message.from, env)) return;
+
+  if (command === "профиль" || command === "мой профиль") await recordBattlePassActivity(env.shop_db,message.from.id,"profile");
+  if (isMineMessage(rawText) || command === "шахта") {
+    await recordBattlePassActivity(env.shop_db,message.from.id,"mine");
+    await recordBattlePassActivity(env.shop_db,message.from.id,"game");
+  }
+  if (isFishingMessage(rawText) || command === "рыбалка") {
+    await recordBattlePassActivity(env.shop_db,message.from.id,"fish");
+    await recordBattlePassActivity(env.shop_db,message.from.id,"game");
+  }
+  if (["кубы","рулетка","сапёр"].includes(command) || isMinesweeperMessage(rawText)) {
+    await recordBattlePassActivity(env.shop_db,message.from.id,"game");
+  }
+  if (command === "дуэль" || command === "дуэль на мечах") {
+    await recordBattlePassActivity(env.shop_db,message.from.id,"duel");
+    await recordBattlePassActivity(env.shop_db,message.from.id,"game");
+  }
 
   if (await handleMineMessage(message, env)) return;
 
@@ -895,7 +916,7 @@ async function handleWork(message, user, env) {
   const db = env.shop_db;
   const now = Date.now();
   const player = await db.prepare(
-    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount FROM users WHERE telegram_id = ?",
+    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until, pass_next_work_bonus, pass_next_work_multiplier FROM users WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
   const storedPerk = String(player?.equipped_item || "");
   let equippedPerk = "";
@@ -916,6 +937,7 @@ async function handleWork(message, user, env) {
   let workCooldown = isVip ? 20 * 60 * 1000 : WORK_COOLDOWN_MS;
   if (equippedPerk === "soda_hat") workCooldown = Math.floor(workCooldown / 2);
   else if (equippedPerk === "lollipop") workCooldown = Math.max(60 * 1000, workCooldown - 8 * 60 * 1000);
+  else if (equippedPerk === "moon_medallion") workCooldown = Math.max(60 * 1000, workCooldown - 5 * 60 * 1000);
 
   // Reserve the cooldown atomically so two simultaneous messages cannot pay twice.
   const reservation = await db.prepare(
@@ -946,19 +968,28 @@ async function handleWork(message, user, env) {
   // Once the cooldown is ready, work is always credited. A failed random roll
   // must never consume the player's 30-minute attempt without a reward.
   const reward = randomInt(WORK_REWARD_MIN, WORK_REWARD_MAX);
-  const perkBonus = equippedPerk === "soda_hat" ? 300 : 0;
+  const perkBonus = equippedPerk === "soda_hat" ? 300 : equippedPerk === "golden_coin" ? 250 : equippedPerk === "moon_medallion" ? 500 : 0;
   const medallionBonus = equippedPerk === "medallion"
     ? Math.round((reward + perkBonus) * 0.18)
     : 0;
   const nowSeconds = Math.floor(now / 1000);
   const nextWorkBonus = Number(player?.work_bonus_until || 0) > nowSeconds ? Number(player?.work_bonus_amount || 0) : 0;
   const flatWorkBonus = Number(player?.work_flat_until || 0) > nowSeconds ? Number(player?.work_flat_amount || 0) : 0;
-  const subtotal = reward + perkBonus + medallionBonus + nextWorkBonus + flatWorkBonus;
+  const beerBonus = Number(player?.beer_bonus_until || 0) > nowSeconds ? 150 : 0;
+  const kfcBonus = Number(player?.kfc_bonus_until || 0) > nowSeconds ? 300 : 0;
+  const passNextWorkBonus = Math.max(0, Number(player?.pass_next_work_bonus || 0));
+  const subtotal = reward + perkBonus + medallionBonus + nextWorkBonus + flatWorkBonus + beerBonus + kfcBonus + passNextWorkBonus;
+  const workMultiplierActive = Number(player?.work_multiplier_until || 0) > nowSeconds;
+  const workMultiplier = Math.max(
+    workMultiplierActive ? Math.max(1, Number(player?.work_multiplier || 1)) : 1,
+    passNextWorkBonus > 0 ? Math.max(1, Number(player?.pass_next_work_multiplier || 2)) : 1,
+  );
+  const multipliedSubtotal = Math.trunc(subtotal * workMultiplier);
   const chefBuffActive = Number(player?.chef_buff_until || 0) > nowSeconds;
-  const chefBuffBonus = chefBuffActive ? Math.round(subtotal * 0.15) : 0;
+  const chefBuffBonus = chefBuffActive ? Math.round(multipliedSubtotal * 0.15) : 0;
   // The work action itself pays 100–300 points. Perks and active boosts
   // are additional bonuses and must never be clipped by the base reward range.
-  const totalReward = Math.trunc(subtotal + chefBuffBonus);
+  const totalReward = Math.trunc(multipliedSubtotal + chefBuffBonus);
   const bonusTotal = totalReward - reward;
   const bonusExplanation = bonusTotal > 0
     ? "\n🎁 Бонусы от перков и усилений: +" + formatNumber(bonusTotal) + "🌀"
@@ -966,7 +997,8 @@ async function handleWork(message, user, env) {
   await db.prepare(
     "UPDATE users SET balance = balance + ?, work_count = work_count + 1, " +
     "work_bonus_amount = CASE WHEN work_bonus_until = ? AND work_bonus_amount = ? AND work_bonus_until > ? THEN 0 ELSE work_bonus_amount END, " +
-    "work_bonus_until = CASE WHEN work_bonus_until = ? AND work_bonus_amount = ? AND work_bonus_until > ? THEN 0 ELSE work_bonus_until END " +
+    "work_bonus_until = CASE WHEN work_bonus_until = ? AND work_bonus_amount = ? AND work_bonus_until > ? THEN 0 ELSE work_bonus_until END, " +
+    "pass_next_work_bonus = 0, pass_next_work_multiplier = 1 " +
     "WHERE telegram_id = ?",
   )
     .bind(totalReward, Number(player?.work_bonus_until||0), Number(player?.work_bonus_amount||0), nowSeconds, Number(player?.work_bonus_until||0), Number(player?.work_bonus_amount||0), nowSeconds, String(user.id))
@@ -980,17 +1012,21 @@ async function handleWork(message, user, env) {
 
   if (!row) throw new Error("Player row disappeared after work reward.");
 
+  const battlePassSnowflakesAdded = await addBattlePassSnowflakes(db,user.id,50);
   await sendMessage(
     env.BOT_TOKEN,
     message.chat.id,
     "✅ <b>РАБОТА ЗАСЧИТАНА!</b>\n" +
       "⏳ Следующая работа через <b>" + formatDuration(workCooldown) + "</b>\n" +
       "💼 Базовая оплата за работу: <b>" + formatNumber(reward) + "🌀</b>\n" +
+      (passNextWorkBonus > 0 ? "🧊 Сосулька: +200🌀, затем ×2 к полной сумме.\n" : "") +
       (bonusTotal > 0 ? "💰 Итого с бонусами: <b>" + formatNumber(totalReward) + "🌀</b>\n" : "") +
       bonusExplanation + "\n" +
+      (battlePassSnowflakesAdded ? "❄ Боевой пропуск: +50 снежинок\n" : "") +
       "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>",
   );
 
+  await recordBattlePassActivities(db,user.id,[{event:"work",amount:1},{event:"work_points",amount:totalReward}]);
   await checkWorkAchievements(db, user.id, Number(row.work_count || 0), message.chat.id, env);
   await checkBalanceAchievements(db, user.id, message.chat.id, env);
 }
@@ -1591,9 +1627,26 @@ async function dispatchCallbackQuery(query, env) {
   }));
   const handlers = [
     handleChatAICallback,
-    (query, env) => handleFishingCallback(query, env, awardAchievement),
-    handleMinesweeperCallback,
-    handleMineCallback,
+    async (query, env) => {
+      const handled = await handleFishingCallback(query, env, awardAchievement);
+      if (handled) await recordBattlePassActivities(env.shop_db, query.from.id, [
+        { event: "fish", amount: 1 }, { event: "game", amount: 1 },
+      ]);
+      return handled;
+    },
+    async (query, env) => {
+      const handled = await handleMinesweeperCallback(query, env);
+      if (handled) await recordBattlePassActivity(env.shop_db, query.from.id, "game");
+      return handled;
+    },
+    async (query, env) => {
+      const handled = await handleMineCallback(query, env);
+      if (handled) await recordBattlePassActivities(env.shop_db, query.from.id, [
+        { event: "mine", amount: 1 }, { event: "game", amount: 1 },
+      ]);
+      return handled;
+    },
+    handleBattlePassCallback,
     handleMenuCallback, handleDuelCallback, handleStoreCallback,
   ];
   try {
@@ -2163,6 +2216,9 @@ async function handleMenuCallback(query,env) {
   try {
     await ensureSchema(env.shop_db);
     await ensureUser(env.shop_db,query.from);
+    if (["cubes","roulette","mines"].includes(action)) await recordBattlePassActivity(env.shop_db,query.from.id,"game");
+    if (action === "fishing") await recordBattlePassActivities(env.shop_db,query.from.id,[{event:"fish",amount:1},{event:"game",amount:1}]);
+    if (action === "duel_bot" || action === "duel_player") await recordBattlePassActivities(env.shop_db,query.from.id,[{event:"duel",amount:1},{event:"game",amount:1}]);
     switch (action) {
       case "home":
         await handleMainMenu(fakeMessage,query.from,env);
@@ -2172,7 +2228,11 @@ async function handleMenuCallback(query,env) {
         await handleMainMenu(fakeMessage,query.from,env);
         break;
       case "profile":
+        await recordBattlePassActivity(env.shop_db,query.from.id,"profile");
         await handleProfile(fakeMessage,query.from,env);
+        break;
+      case "pass":
+        await sendBattlePassView(env,message.chat.id,query.from.id,message.message_id,"pass");
         break;
       case "shop":
         fakeMessage.text = "магазин";

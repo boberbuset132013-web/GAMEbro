@@ -283,7 +283,7 @@ async function savePlayer(db,userId,player) {
 }
 async function loadUser(db,userId) {
   return await db.prepare(
-    "SELECT balance,vip_permanent,vip_until,blue_check,backpack_until FROM users WHERE telegram_id=?"
+    "SELECT balance,vip_permanent,vip_until,blue_check,backpack_until,pass_bag_until,pass_luck_until,pass_luck_percent FROM users WHERE telegram_id=?"
   ).bind(String(userId)).first();
 }
 async function inventoryCapacity(db,userId) {
@@ -291,7 +291,8 @@ async function inventoryCapacity(db,userId) {
   const now=Math.floor(Date.now()/1000);
   const vip=Number(user.vip_permanent||0)===1||Number(user.vip_until||0)>now;
   const backpack=Number(user.backpack_until||0)>now;
-  return BASE_SLOTS+(vip?VIP_EXTRA_SLOTS:0)+(backpack?BACKPACK_EXTRA_SLOTS:0);
+  const passBag=Number(user.pass_bag_until||0)>now;
+  return BASE_SLOTS+(vip?VIP_EXTRA_SLOTS:0)+(backpack?BACKPACK_EXTRA_SLOTS:0)+(passBag?10:0);
 }
 async function freeInventorySlots(db,userId) {
   const capacity=await inventoryCapacity(db,userId);
@@ -751,7 +752,7 @@ async function chooseSpot(env,query,userId,castId,spot) {
   cast.goodChanceBase=calculateGoodChance({
     spotIsGood:spot===cast.goodSpot,rodId:state.rod,distance,
     rareBonus:boostValue(state,"rare_bonus",now),
-    fishLuck:boostValue(state,"fish_luck",now),
+    fishLuck:boostValue(state,"fish_luck",now)+(Number(user?.pass_luck_until||0)>now?Number(user?.pass_luck_percent||0):0),
     blueCheck:Number(user?.blue_check||0)===1,
   });
   if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Заброс обновился. Попробуй ещё раз.",true);
