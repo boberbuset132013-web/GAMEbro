@@ -594,6 +594,8 @@ async function initializeSchema(db) {
     ["transfer_count", "INTEGER NOT NULL DEFAULT 0"],
     ["login_streak", "INTEGER NOT NULL DEFAULT 0"],
     ["last_seen_day", "TEXT"],
+    ["work_multiplier_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["work_multiplier", "REAL NOT NULL DEFAULT 1"],
   ];
 
   for (const [name, definition] of additions) {
@@ -893,7 +895,6 @@ async function ensureUser(db, user) {
 
 async function handleWork(message, user, env) {
   const db = env.shop_db;
-  await ensureStoreSchema(db);
   const now = Date.now();
   const player = await db.prepare(
     "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier FROM users WHERE telegram_id = ?",
