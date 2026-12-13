@@ -649,6 +649,7 @@ async function cutWorkCooldownPercent(db,userId,pct) {
 }
 async function useItemCharge(db,userId,slot,item,storedUses,defaultUses) {
   const current=storedUses===null||storedUses===undefined?defaultUses:Math.max(0,Number(storedUses)||0);
+  if(current<=0) return {ok:false,remaining:0,removed:false};
   if(current<=1) {
     const result=storedUses===null||storedUses===undefined
       ? await db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=? AND uses_left IS NULL").bind(userId,slot,item).run()
@@ -831,6 +832,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   }
   if (item === "first_aid_kit") {
     const uses=row.uses_left===null||row.uses_left===undefined?3:Math.max(0,Number(row.uses_left)||0);
+    if(uses<=0) return await replyUseError(env,chatId,fromButton,"Аптечка уже опустела. Открой инвентарь заново.");
     const free=(await listFreeSlots(db,userId,0)).filter((freeSlot)=>freeSlot!==slot);
     if(uses<=1) {
       const result=await db.prepare(
