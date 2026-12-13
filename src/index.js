@@ -2213,6 +2213,9 @@ async function handleMenuCallback(query,env) {
         await recordBattlePassActivity(env.shop_db,query.from.id,"profile");
         await handleProfile(fakeMessage,query.from,env);
         break;
+      case "pass":
+        await sendBattlePassView(env,message.chat.id,query.from.id,message.message_id,"pass");
+        break;
       case "shop":
         fakeMessage.text = "магазин";
         await handleStoreMessage(fakeMessage,env);
