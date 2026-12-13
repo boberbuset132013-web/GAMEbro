@@ -948,7 +948,7 @@ async function handleWork(message, user, env) {
   // Once the cooldown is ready, work is always credited. A failed random roll
   // must never consume the player's 30-minute attempt without a reward.
   const reward = randomInt(WORK_REWARD_MIN, WORK_REWARD_MAX);
-  const perkBonus = equippedPerk === "soda_hat" ? 300 : equippedPerk === "golden_coin" ? 250 : 0;
+  const perkBonus = equippedPerk === "soda_hat" ? 300 : equippedPerk === "golden_coin" ? 250 : equippedPerk === "moon_medallion" ? 500 : 0;
   const medallionBonus = equippedPerk === "medallion"
     ? Math.round((reward + perkBonus) * 0.18)
     : 0;
