@@ -668,6 +668,7 @@ async function effectiveWorkCooldown(db,userId,nowMs=Date.now()) {
   if(perk&&!await hasOwnedPerk(db,userId,perk))perk="";
   if(perk==="soda_hat")cooldown=Math.floor(cooldown/2);
   else if(perk==="lollipop")cooldown=Math.max(60*1000,cooldown-8*60*1000);
+  else if(perk==="moon_medallion")cooldown=Math.max(60*1000,cooldown-5*60*1000);
   return cooldown;
 }
 async function reduceWorkCooldown(db,userId,seconds) {
@@ -830,7 +831,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   }
   if (item === "first_aid_kit") {
     const uses=row.uses_left===null||row.uses_left===undefined?3:Math.max(0,Number(row.uses_left)||0);
-    const free=await listFreeSlots(db,userId,uses<=1?0:slot);
+    const free=(await listFreeSlots(db,userId,0)).filter((freeSlot)=>freeSlot!==slot);
     if(uses<=1) {
       const result=await db.prepare(
         "UPDATE inventory SET item_id='pills_jar',uses_left=5,expires_at=NULL WHERE telegram_id=? AND slot=? AND item_id=? AND "+(row.uses_left===null?"uses_left IS NULL":"uses_left=?")
