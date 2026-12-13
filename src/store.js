@@ -73,24 +73,26 @@ export const SHOP_RANDOM_BOXES_ENABLED = true;
 
 const GIFT_REWARD_POOLS = Object.freeze({
   small_gift: Object.freeze([
-    { item: "bear", weight: 14 },
-    { item: "coffee", weight: 14 },
-    { item: "chocolate", weight: 11 },
-    { item: "lemonade", weight: 9 },
-    { item: "coin", weight: 6 },
-    { item: "flashka", weight: 5 },
-    { item: "energy", weight: 5 },
-    { item: "clover", weight: 4 },
+    { type: "points", weight: 32, min: 500, max: 900 },
+    { type: "item", item: "bear", weight: 14 },
+    { type: "item", item: "coffee", weight: 14 },
+    { type: "item", item: "chocolate", weight: 11 },
+    { type: "item", item: "lemonade", weight: 9 },
+    { type: "item", item: "coin", weight: 6 },
+    { type: "item", item: "flashka", weight: 5 },
+    { type: "item", item: "energy", weight: 5 },
+    { type: "item", item: "clover", weight: 4 },
   ]),
   big_gift: Object.freeze([
-    { item: "tea", weight: 12 },
-    { item: "beer", weight: 11 },
-    { item: "pistol", weight: 10 },
-    { item: "lemonade", weight: 12 },
-    { item: "coin", weight: 7 },
-    { item: "flashka", weight: 6 },
-    { item: "energy", weight: 8 },
-    { item: "clover", weight: 6 },
+    { type: "points", weight: 28, min: 3800, max: 5900 },
+    { type: "item", item: "tea", weight: 12 },
+    { type: "item", item: "beer", weight: 11 },
+    { type: "item", item: "pistol", weight: 10 },
+    { type: "item", item: "lemonade", weight: 12 },
+    { type: "item", item: "coin", weight: 7 },
+    { type: "item", item: "flashka", weight: 6 },
+    { type: "item", item: "energy", weight: 8 },
+    { type: "item", item: "clover", weight: 6 },
   ]),
 });
 
@@ -115,19 +117,26 @@ const BOX_PRODUCTS = Object.freeze({
   food_set: { title: "Комплект еды Диментора", price: 3500, type: "bundle", items: ["dimentor_food_set"] },
 });
 
-export function resolveGiftReward(sku, randomValue) {
+export function resolveGiftReward(sku, randomValue, amountRandomValue = 0.5) {
   const pool = GIFT_REWARD_POOLS[sku];
   if (!pool) throw new RangeError("Unknown gift type.");
-  if (typeof randomValue !== "number" || randomValue < 0 || randomValue >= 1) {
-    throw new RangeError("randomValue must be in [0,1).");
+  for (const value of [randomValue, amountRandomValue]) {
+    if (typeof value !== "number" || value < 0 || value >= 1) {
+      throw new RangeError("randomValue must be in [0,1).");
+    }
   }
   const totalWeight = pool.reduce((sum, entry) => sum + entry.weight, 0);
   let cursor = randomValue * totalWeight;
   for (const entry of pool) {
     cursor -= entry.weight;
-    if (cursor < 0) return entry.item;
+    if (cursor < 0) {
+      return entry.type === "points"
+        ? { type: "points", amount: entry.min + Math.floor(amountRandomValue * (entry.max - entry.min + 1)) }
+        : { type: "item", item: entry.item };
+    }
   }
-  return pool[pool.length - 1].item;
+  const entry = pool[pool.length - 1];
+  return { type: "item", item: entry.item };
 }
 
 function chooseFromPool(pool, randomValue) {
@@ -141,12 +150,14 @@ function chooseFromPool(pool, randomValue) {
 export function resolveBoxRewards(sku, randomValues = null) {
   const product = BOX_PRODUCTS[sku];
   if (!product) throw new RangeError("Unknown box type.");
-  if (product.type === "gift") return [resolveGiftReward(sku, randomValues?.[0] ?? Math.random())];
-  if (product.type === "bundle") return [...product.items];
   const values = Array.isArray(randomValues) ? randomValues : [];
+  if (product.type === "gift") {
+    return [resolveGiftReward(sku, values[0] ?? Math.random(), values[1] ?? Math.random())];
+  }
+  if (product.type === "bundle") return product.items.map((item) => ({ type: "item", item }));
   const result = [];
   for (let index = 0; index < product.count; index += 1) {
-    result.push(chooseFromPool(product.pool, values[index] ?? Math.random()));
+    result.push({ type: "item", item: chooseFromPool(product.pool, values[index] ?? Math.random()) });
   }
   return result;
 }
@@ -169,8 +180,8 @@ export function resolveDimentorFoodSet(randomValues = null) {
 }
 
 export function buildShopBoxesText() {
-  const small = GIFT_REWARD_POOLS.small_gift.map(({item}) => itemLabel(item)).join(", ");
-  const big = GIFT_REWARD_POOLS.big_gift.map(({item}) => itemLabel(item)).join(", ");
+  const small = GIFT_REWARD_POOLS.small_gift.filter((entry)=>entry.type==="item").map(({item}) => itemLabel(item)).join(", ");
+  const big = GIFT_REWARD_POOLS.big_gift.filter((entry)=>entry.type==="item").map(({item}) => itemLabel(item)).join(", ");
   const iron = IRON_BOX_POOL.map(itemLabel).join(" · ");
   const drinks = DRINKS_POOL.map(itemLabel).join(" · ");
   const mystery = MYSTERY_BOX_POOL.map(itemLabel).join(" · ");
@@ -178,9 +189,9 @@ export function buildShopBoxesText() {
   return "📦 <b>БОКСЫ И ПОДАРКИ</b>\\n" +
     "━━━━━━━━━━━━━━━━━━\\n\\n" +
     "🎁 <b>Маленький подарок</b> · <b>590🌀</b>\\n" +
-    "<i>Один случайный предмет:</i> " + small + "\\n\\n" +
+    "<i>32%: +500–900🌀; иначе один случайный предмет:</i> " + small + "\\n\\n" +
     "🎁 <b>Большой подарок</b> · <b>3 000🌀</b>\\n" +
-    "<i>Один случайный предмет:</i> " + big + "\\n\\n" +
+    "<i>28%: +3 800–5 900🌀; иначе один случайный предмет:</i> " + big + "\\n\\n" +
     "🧱 <b>Железный ящик</b> · <b>1 500🌀</b>\\n" +
     "<i>Три случайных предмета из пула:</i> " + iron + "\\n\\n" +
     "🥤 <b>Короб напитков</b> · <b>2 500🌀</b>\\n" +
@@ -190,7 +201,7 @@ export function buildShopBoxesText() {
     "🍽️ <b>Комплект еды Диментора</b> · <b>3 500🌀</b>\\n" +
     "Один комплект. При использовании выдаёт три случайных блюда:\\n" + foods + "\\n\\n" +
     "━━━━━━━━━━━━━━━━━━\\n" +
-    "🎒 Все награды поступают в инвентарь. Очки за открытие не начисляются.";
+    "🎒 Предметы поступают в инвентарь; призовые очки сразу добавляются к балансу.";
 }
 
 async function buyBoxProduct(db,userId,sku) {
@@ -199,37 +210,43 @@ async function buyBoxProduct(db,userId,sku) {
   const user=await getStoreUser(db,userId);
   const discount=String(user.equipped_item||"")==="golden_coin"?12:0;
   const price=discount?Math.max(1,Math.floor(product.price*(100-discount)/100)):product.price;
+  const rewards=resolveBoxRewards(sku);
+  const itemRewards=rewards.filter((reward)=>reward.type==="item");
+  const pointReward=rewards.filter((reward)=>reward.type==="points").reduce((sum,reward)=>sum+reward.amount,0);
   const slots=await listFreeSlots(db,userId,0);
-  if(!slots.length)return {ok:false,message:"Инвентарь полон. Освободи слот перед покупкой.",page:"inventory"};
-  const rewardItems=resolveBoxRewards(sku);
-  if(slots.length<rewardItems.length)return {ok:false,message:"Нужно свободных слотов: "+rewardItems.length+".",page:"inventory"};
+  if(slots.length<itemRewards.length)return {ok:false,message:"Нужно свободных слотов: "+itemRewards.length+".",page:"inventory"};
   const statements=[
-    db.prepare("UPDATE users SET balance=balance-? WHERE telegram_id=? AND balance>=?")
-      .bind(price,userId,price),
+    db.prepare("UPDATE users SET balance=balance-?+? WHERE telegram_id=? AND balance>=?")
+      .bind(price,pointReward,userId,price),
   ];
-  for(let i=0;i<rewardItems.length;i++) {
+  for(let i=0;i<itemRewards.length;i++) {
     statements.push(db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE changes()>0")
-      .bind(userId,slots[i],rewardItems[i]));
+      .bind(userId,slots[i],itemRewards[i].item));
   }
   try {
     const result=await db.batch(statements);
     if(!Number(result[0]?.meta?.changes||0))return {ok:false,message:"Не хватает очков: нужно "+formatNumber(price)+"🌀.",page:"boxes"};
-    if(rewardItems.some((_,i)=>!Number(result[i+1]?.meta?.changes||0))) {
-      return {ok:false,message:"Не удалось сохранить все награды. Операция не завершена; проверь инвентарь.",page:"boxes"};
+    if(itemRewards.some((_,i)=>!Number(result[i+1]?.meta?.changes||0))) {
+      return {ok:false,message:"Не удалось сохранить все предметы. Открой инвентарь перед повторной попыткой.",page:"boxes"};
     }
-    const rewardLines=rewardItems.map((id,i)=>(i+1)+". "+itemLabel(id)+" → слот "+slots[i]).join("\n");
+    let itemIndex=0;
+    const rewardLines=rewards.map((reward,index)=>{
+      if(reward.type==="points") return (index+1)+". 💰 +"+formatNumber(reward.amount)+"🌀";
+      const line=(index+1)+". "+itemLabel(reward.item)+" → слот "+slots[itemIndex];
+      itemIndex+=1;
+      return line;
+    }).join("\\n");
     return {
       ok:true,
       message:"Покупка завершена.",
-      rewardMessage:(product.type==="gift"?"🎁 <b>"+product.title+" открыт!</b>\n\nВыпало:\n":"📦 <b>"+product.title+"!</b>\n\nПолучено:\n")+rewardLines+"\n\n💸 Потрачено: −"+formatNumber(price)+"🌀"+(discount?"\n🪙 Скидка золотой монетки: 12%":""),
-      rewardAlert:"🎉 Выпало:\n"+rewardItems.map(itemLabel).join("\n"),
+      rewardMessage:(product.type==="gift"?"🎁 <b>"+product.title+" открыт!</b>\\n\\nВыпало:\\n":"📦 <b>"+product.title+"!</b>\\n\\nПолучено:\\n")+rewardLines+"\\n\\n💸 Стоимость: −"+formatNumber(price)+"🌀"+(discount?"\\n🪙 Скидка золотой монетки: 12%":""),
+      rewardAlert:"🎉 Выпало:\\n"+rewards.map((reward)=>reward.type==="points"?"💰 +"+formatNumber(reward.amount)+"🌀":itemLabel(reward.item)).join("\\n"),
       page:"boxes",
     };
   } catch {
     return {ok:false,message:"Покупка не прошла. Проверь баланс и свободные слоты.",page:"boxes"};
   }
 }
-
 
 const BASE_SLOTS = 20;
 const VIP_EXTRA_SLOTS = 10;
