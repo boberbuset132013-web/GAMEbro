@@ -1012,6 +1012,7 @@ async function handleWork(message, user, env) {
 
   if (!row) throw new Error("Player row disappeared after work reward.");
 
+  const battlePassSnowflakesAdded = await addBattlePassSnowflakes(db,user.id,50);
   await sendMessage(
     env.BOT_TOKEN,
     message.chat.id,
@@ -1021,11 +1022,10 @@ async function handleWork(message, user, env) {
       (passNextWorkBonus > 0 ? "🧊 Сосулька: +200🌀, затем ×2 к полной сумме.\n" : "") +
       (bonusTotal > 0 ? "💰 Итого с бонусами: <b>" + formatNumber(totalReward) + "🌀</b>\n" : "") +
       bonusExplanation + "\n" +
-      "❄ Боевой пропуск: +50 снежинок\n" +
+      (battlePassSnowflakesAdded ? "❄ Боевой пропуск: +50 снежинок\n" : "") +
       "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>",
   );
 
-  await addBattlePassSnowflakes(db,user.id,50);
   await recordBattlePassActivities(db,user.id,[{event:"work",amount:1},{event:"work_points",amount:totalReward}]);
   await checkWorkAchievements(db, user.id, Number(row.work_count || 0), message.chat.id, env);
   await checkBalanceAchievements(db, user.id, message.chat.id, env);
