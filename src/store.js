@@ -871,29 +871,6 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   if (item === "pokofon") {
     return await replyUseError(env,chatId,fromButton,"🎵 Эффект удачи и защиты от плохих эффектов относился к удалённым режимам. Предмет сохранён и не потрачен.");
   }
-  if (item === "dimentor_sandwich") {
-    return await replyUseError(env,chatId,fromButton,"🥪 Старый эффект +30% к шансу случайного промокода не активирован: в текущей версии такого дропа нет. Предмет сохранён.");
-  }
-  if (item === "dimentor_lunch") {
-    if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    const changed=await reduceWorkCooldown(db,userId,10*60);
-    return await sendUseResult(env,chatId,fromButton,"🍱 "+(changed?"Таймер работы сокращён на 10 минут.":"Активного таймера работы не было.")+" Старый бонус удачи не переносится из удалённых режимов.");
-  }
-  if (item === "dimentor_coffee") {
-    if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    const changed=await reduceWorkCooldown(db,userId,25*60);
-    return await sendUseResult(env,chatId,fromButton,"☕ "+(changed?"Таймер работы сокращён на 25 минут.":"Активного таймера работы не было.")+" Эффекты рулетки и снятия плохих эффектов не переносились.");
-  }
-  if (item === "dimentor_chocolate") {
-    if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    await setNextWorkBonus(db,userId,1000,15*60);
-    return await sendUseResult(env,chatId,fromButton,"🍫 +1 000🌀 к следующей работе на 15 минут. Старый бонус удачи не переносится.");
-  }
-  if (item === "dimentor_tea") {
-    if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    const changed=await reduceWorkCooldown(db,userId,8*60);
-    return await sendUseResult(env,chatId,fromButton,"🍵 "+(changed?"Таймер работы сокращён на 8 минут.":"Активного таймера работы не было.")+" Старый бонус удачи не переносится.");
-  }
   if (item === "golden_coin" || item === "moon_medallion") {
     return await equipPerk(env,chatId,userId,slot,item,fromButton,true);
   }
@@ -945,12 +922,11 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,labels[item]);
   }
   if (item === "dimentor_burger" || item === "dimentor_sandwich" || item === "dimentor_lunch" || item === "dimentor_coffee" || item === "dimentor_chocolate" || item === "dimentor_tea") {
-    if(item==="dimentor_sandwich" && (!await hasOwnedPerk(db,userId,"chef_hat") || String(user.equipped_item||"")!=="chef_hat"))
-      return await replyUseError(env,chatId,fromButton,"Бонус сэндвича требует экипированного перка «Повар». Без него предмет сохранён.");
+    // The old sandwich promo-chance bonus is unavailable in this Worker; the item can still trigger the Chef perk below.
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     let message="";
     if(item==="dimentor_burger"){await db.prepare("UPDATE users SET balance=balance+500 WHERE telegram_id=?").bind(userId).run();await setNextWorkBonus(db,userId,300,20*60);message="🍔 +500🌀 и +300🌀 к следующей работе на 20 минут.";}
-    if(item==="dimentor_sandwich")message="🥪 Бонус промо-шанса из старой версии пока не поддерживается.";
+    if(item==="dimentor_sandwich")message="🥪 Старый бонус +30% к шансу случайного промокода отключён: в текущем Worker нет такого случайного дропа.";
     if(item==="dimentor_lunch"){await reduceWorkCooldown(db,userId,10*60);message="🍱 Таймер работы сокращён на 10 минут.";}
     if(item==="dimentor_coffee"){await reduceWorkCooldown(db,userId,25*60);message="☕ Таймер работы сокращён на 25 минут.";}
     if(item==="dimentor_chocolate"){await setNextWorkBonus(db,userId,1000,15*60);message="🍫 +1 000🌀 к следующей работе на 15 минут.";}
