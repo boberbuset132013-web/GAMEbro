@@ -1627,9 +1627,25 @@ async function dispatchCallbackQuery(query, env) {
   }));
   const handlers = [
     handleChatAICallback,
-    (query, env) => handleFishingCallback(query, env, awardAchievement),
-    handleMinesweeperCallback,
-    handleMineCallback,
+    async (query, env) => {
+      const handled = await handleFishingCallback(query, env, awardAchievement);
+      if (handled) await recordBattlePassActivities(env.shop_db, query.from.id, [
+        { event: "fish", amount: 1 }, { event: "game", amount: 1 },
+      ]);
+      return handled;
+    },
+    async (query, env) => {
+      const handled = await handleMinesweeperCallback(query, env);
+      if (handled) await recordBattlePassActivity(env.shop_db, query.from.id, "game");
+      return handled;
+    },
+    async (query, env) => {
+      const handled = await handleMineCallback(query, env);
+      if (handled) await recordBattlePassActivities(env.shop_db, query.from.id, [
+        { event: "mine", amount: 1 }, { event: "game", amount: 1 },
+      ]);
+      return handled;
+    },
     handleBattlePassCallback,
     handleMenuCallback, handleDuelCallback, handleStoreCallback,
   ];
@@ -2200,6 +2216,9 @@ async function handleMenuCallback(query,env) {
   try {
     await ensureSchema(env.shop_db);
     await ensureUser(env.shop_db,query.from);
+    if (["cubes","roulette","mines"].includes(action)) await recordBattlePassActivity(env.shop_db,query.from.id,"game");
+    if (action === "fishing") await recordBattlePassActivities(env.shop_db,query.from.id,[{event:"fish",amount:1},{event:"game",amount:1}]);
+    if (action === "duel_bot" || action === "duel_player") await recordBattlePassActivities(env.shop_db,query.from.id,[{event:"duel",amount:1},{event:"game",amount:1}]);
     switch (action) {
       case "home":
         await handleMainMenu(fakeMessage,query.from,env);
