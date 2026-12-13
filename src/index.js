@@ -916,7 +916,7 @@ async function handleWork(message, user, env) {
   const db = env.shop_db;
   const now = Date.now();
   const player = await db.prepare(
-    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until FROM users WHERE telegram_id = ?",
+    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until, pass_next_work_bonus, pass_next_work_multiplier FROM users WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
   const storedPerk = String(player?.equipped_item || "");
   let equippedPerk = "";
@@ -977,9 +977,13 @@ async function handleWork(message, user, env) {
   const flatWorkBonus = Number(player?.work_flat_until || 0) > nowSeconds ? Number(player?.work_flat_amount || 0) : 0;
   const beerBonus = Number(player?.beer_bonus_until || 0) > nowSeconds ? 150 : 0;
   const kfcBonus = Number(player?.kfc_bonus_until || 0) > nowSeconds ? 300 : 0;
-  const subtotal = reward + perkBonus + medallionBonus + nextWorkBonus + flatWorkBonus + beerBonus + kfcBonus;
+  const passNextWorkBonus = Math.max(0, Number(player?.pass_next_work_bonus || 0));
+  const subtotal = reward + perkBonus + medallionBonus + nextWorkBonus + flatWorkBonus + beerBonus + kfcBonus + passNextWorkBonus;
   const workMultiplierActive = Number(player?.work_multiplier_until || 0) > nowSeconds;
-  const workMultiplier = workMultiplierActive ? Math.max(1, Number(player?.work_multiplier || 1)) : 1;
+  const workMultiplier = Math.max(
+    workMultiplierActive ? Math.max(1, Number(player?.work_multiplier || 1)) : 1,
+    passNextWorkBonus > 0 ? Math.max(1, Number(player?.pass_next_work_multiplier || 2)) : 1,
+  );
   const multipliedSubtotal = Math.trunc(subtotal * workMultiplier);
   const chefBuffActive = Number(player?.chef_buff_until || 0) > nowSeconds;
   const chefBuffBonus = chefBuffActive ? Math.round(multipliedSubtotal * 0.15) : 0;
@@ -993,7 +997,8 @@ async function handleWork(message, user, env) {
   await db.prepare(
     "UPDATE users SET balance = balance + ?, work_count = work_count + 1, " +
     "work_bonus_amount = CASE WHEN work_bonus_until = ? AND work_bonus_amount = ? AND work_bonus_until > ? THEN 0 ELSE work_bonus_amount END, " +
-    "work_bonus_until = CASE WHEN work_bonus_until = ? AND work_bonus_amount = ? AND work_bonus_until > ? THEN 0 ELSE work_bonus_until END " +
+    "work_bonus_until = CASE WHEN work_bonus_until = ? AND work_bonus_amount = ? AND work_bonus_until > ? THEN 0 ELSE work_bonus_until END, " +
+    "pass_next_work_bonus = 0, pass_next_work_multiplier = 1 " +
     "WHERE telegram_id = ?",
   )
     .bind(totalReward, Number(player?.work_bonus_until||0), Number(player?.work_bonus_amount||0), nowSeconds, Number(player?.work_bonus_until||0), Number(player?.work_bonus_amount||0), nowSeconds, String(user.id))
@@ -1013,11 +1018,16 @@ async function handleWork(message, user, env) {
     "✅ <b>РАБОТА ЗАСЧИТАНА!</b>\n" +
       "⏳ Следующая работа через <b>" + formatDuration(workCooldown) + "</b>\n" +
       "💼 Базовая оплата за работу: <b>" + formatNumber(reward) + "🌀</b>\n" +
+      (passNextWorkBonus > 0 ? "🧊 Сосулька: +200🌀, затем ×2 к полной сумме.\n" : "") +
       (bonusTotal > 0 ? "💰 Итого с бонусами: <b>" + formatNumber(totalReward) + "🌀</b>\n" : "") +
       bonusExplanation + "\n" +
+      "❄ Боевой пропуск: +50 снежинок\n" +
       "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>",
   );
 
+  await addBattlePassSnowflakes(db,user.id,50);
+  await recordBattlePassActivity(db,user.id,"work",1);
+  await recordBattlePassActivity(db,user.id,"work_points",totalReward);
   await checkWorkAchievements(db, user.id, Number(row.work_count || 0), message.chat.id, env);
   await checkBalanceAchievements(db, user.id, message.chat.id, env);
 }
