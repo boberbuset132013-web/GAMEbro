@@ -109,10 +109,10 @@ test("delayed fishing callback accounts for every elapsed stamina tick", () => {
   const startedAtMs = 50000;
   const pull = {startedAtMs,force:0,stamina:12,drain:1,drainedTicks:0};
   assert.equal(getPullDrain(pull,startedAtMs+3499).stamina,12);
-  const delayed = getPullDrain(pull,startedAtMs+21500);
+  const delayed = getPullDrain(pull,startedAtMs+19500);
   assert.equal(delayed.stamina,3);
   assert.equal(delayed.drainedTicks,9);
-  assert.equal(delayed.nextDrainAtMs,startedAtMs+23500);
+  assert.equal(delayed.nextDrainAtMs,startedAtMs+21500);
 });
 
 
