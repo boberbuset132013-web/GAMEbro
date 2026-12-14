@@ -654,10 +654,6 @@ async function initializeSchema(db) {
     "SELECT DISTINCT chat_id, 'group', '', ?, ? FROM group_user_links",
   ).bind(knownNow, knownNow).run();
   await db.prepare(
-    "INSERT OR IGNORE INTO known_chats (chat_id, chat_type, title, first_seen_at, last_seen_at) " +
-    "SELECT chat_id, 'group', '', ?, ? FROM chat_ai_settings",
-  ).bind(knownNow, knownNow).run();
-  await db.prepare(
     "CREATE TABLE IF NOT EXISTS chat_ai_settings (" +
       "chat_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, " +
       "model_id TEXT NOT NULL DEFAULT '" + DEFAULT_CHAT_AI_MODEL + "', " +
@@ -667,6 +663,10 @@ async function initializeSchema(db) {
       "proactive_context TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0" +
     ")",
   ).run();
+  await db.prepare(
+    "INSERT OR IGNORE INTO known_chats (chat_id, chat_type, title, first_seen_at, last_seen_at) " +
+    "SELECT chat_id, 'group', '', ?, ? FROM chat_ai_settings",
+  ).bind(knownNow, knownNow).run();
   const aiSettingsInfo = await db.prepare("PRAGMA table_info(chat_ai_settings)").all();
   const aiSettingsColumns = new Set((aiSettingsInfo.results || []).map((column) => column.name));
   const aiSettingsAdditions = [
@@ -731,7 +731,7 @@ async function handleUpdate(update, env) {
   const transferUsername = parts[3]?.startsWith("@") ? parts[3].slice(1) : null;
   const transferMatch = transferAmount ? [rawText, String(transferAmount), transferUsername] : null;
   const command = startCommand ? "start" : normalizeCommand(rawText);
-  const broadcastMatch = rawText.match(/^(?:\\/)?оповещение(?:@\\w+)?(?:\\s+([\\s\\S]+))?$/i);
+  const broadcastMatch = rawText.match(/^(?:\/)?оповещение(?:@\w+)?(?:\s+([\s\S]+))?$/i);
   const startPayload = startCommand
     ? (rawText.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]+))?/i)?.[1] || "")
     : "";
