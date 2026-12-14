@@ -10,9 +10,8 @@ export function isRouletteMessage(text) {
   return ["рулетка","рулет","roulette","/roulette"].includes(value);
 }
 
-export function getRouletteLuckBonus(effects = {}, now = Math.floor(Date.now()/1000)) {
+export function getLegacyLuckBonus(effects = {}, now = Math.floor(Date.now()/1000)) {
   let bonus = 0;
-  if (Number(effects.tea_bonus_until||0) > now) bonus += 0.10;
   if (Number(effects.coin_bonus_until||0) > now) bonus += Number(effects.coin_bonus_percent||0) / 100;
   if (Number(effects.clover_bonus_until||0) > now) bonus += 0.20;
   if (Number(effects.laptop_bonus_until||0) > now) bonus += 0.05;
@@ -21,6 +20,10 @@ export function getRouletteLuckBonus(effects = {}, now = Math.floor(Date.now()/1
   if (Number(effects.heart_luck_until||0) > now) bonus += 0.06;
   if (Number(effects.bad_luck_until||0) > now) bonus -= Number(effects.bad_luck_percent||0) / 100;
   return bonus;
+}
+
+export function getRouletteLuckBonus(effects = {}, now = Math.floor(Date.now()/1000)) {
+  return getLegacyLuckBonus(effects,now) + (Number(effects.tea_bonus_until||0)>now?0.10:0);
 }
 
 export function resolveRouletteRoll(randomValue,reward,winChance=ROULETTE_WIN_CHANCE) {
