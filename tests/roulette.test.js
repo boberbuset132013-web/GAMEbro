@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ROULETTE_COST, ROULETTE_WIN_CHANCE, ROULETTE_WIN_COOLDOWN_SECONDS,
-  ROULETTE_LOSS_COOLDOWN_SECONDS, getRouletteLuckBonus, isRouletteMessage, resolveRouletteRoll,
+  ROULETTE_LOSS_COOLDOWN_SECONDS, getLegacyLuckBonus, getRouletteLuckBonus, isRouletteMessage, resolveRouletteRoll,
 } from "../src/roulette.js";
 
 test("roulette command aliases are recognized",()=>{
@@ -61,4 +61,9 @@ test("rubber band blocks negative luck while active",()=>{
     bad_luck_percent:10,
     rubber_band_until:1100,
   },now),0.18);
+});
+
+test("battle pass luck also affects games while its timer is active",()=>{
+  assert.equal(getLegacyLuckBonus({pass_luck_until:1100,pass_luck_percent:50},1000),0.5);
+  assert.equal(getLegacyLuckBonus({pass_luck_until:999,pass_luck_percent:50},1000),0);
 });
