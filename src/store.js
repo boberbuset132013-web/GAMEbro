@@ -1038,8 +1038,8 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
       if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Не удалось удалить открытый пакет. Проверь инвентарь.");
       await db.prepare("DELETE FROM app_state WHERE key=?").bind(key).run();
     }
-    const list=rewards.map((id,index)=>"• "+itemLabel(id)+" → слот "+free[index]).join("\\n");
-    return await sendUseResult(env,chatId,fromButton,"📦 Пакет распакован!\\n"+(list||"Новых предметов нет.")+(leftovers.length?"\\n\\n⚠ Осталось в пакете: "+leftovers.length:""));
+    const list=rewards.map((id,index)=>"• "+itemLabel(id)+" → слот "+free[index]).join("\n");
+    return await sendUseResult(env,chatId,fromButton,"📦 Пакет распакован!\n"+(list||"Новых предметов нет.")+(leftovers.length?"\n\n⚠ Осталось в пакете: "+leftovers.length:""));
   }
 
   if (item === "glitch") {
@@ -1050,7 +1050,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
       const chars="0123456789▓▒░█▄▀■□▪▫●○◘◙◖◗⌗#%&*+=<>|/\\\\@$~^";
       let noise=""; for(let i=0,n=8+Math.floor(Math.random()*9);i<n;i++) noise+=chars[Math.floor(Math.random()*chars.length)];
       const left=5*60-(now-last);
-      return await sendUseResult(env,chatId,fromButton,"<code>"+noise+"</code>\\n\\n<code>"+Math.floor(left/60)+":"+String(left%60).padStart(2,"0")+"</code>");
+      return await sendUseResult(env,chatId,fromButton,"<code>"+noise+"</code>\n\n<code>"+Math.floor(left/60)+":"+String(left%60).padStart(2,"0")+"</code>");
     }
     await db.prepare("INSERT INTO app_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(key,String(now)).run();
     const outcomes=[
@@ -1072,7 +1072,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     if(outcome.kind==="promo") applied="промо-эффект не применяется: случайный дроп промокодов отключён";
     const chars="0123456789▓▒░█▄▀■□▪▫●○◘◙◖◗⌗#%&*+=<>|/\\\\@$~^";
     let noise=""; for(let i=0,n=10+Math.floor(Math.random()*13);i<n;i++) noise+=chars[Math.floor(Math.random()*chars.length)];
-    return await sendUseResult(env,chatId,fromButton,"<b>Г▲ИТ4</b>\\n\\n<code>"+noise+"</code>\\n\\n<code>"+applied+"</code>");
+    return await sendUseResult(env,chatId,fromButton,"<b>Г▲ИТ4</b>\n\n<code>"+noise+"</code>\n\n<code>"+applied+"</code>");
   }
   if (item === "bear" || item === "heart") {
     await db.prepare("CREATE TABLE IF NOT EXISTS roulette_sessions (telegram_id TEXT PRIMARY KEY, blocked_until INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '')").run();
@@ -1451,7 +1451,13 @@ export async function getPlayerAIContext(db, userId) {
   if (Number(user.pass_bag_until || 0) > now) effects.push("Мешок с подарками: +10 слотов ещё " + remaining(user.pass_bag_until));
   if (Number(user.pass_luck_until || 0) > now) effects.push("Удача: +" + Number(user.pass_luck_percent || 0) + "%, ещё " + remaining(user.pass_luck_until));
   if (Number(user.pass_next_work_bonus || 0) > 0) effects.push("Сосулька: +" + Number(user.pass_next_work_bonus) + "🌀 и ×" + Number(user.pass_next_work_multiplier || 2) + " к следующей работе");
-  if (Number(user.rubber_band_until || 0) > now) effects.push("Резинка: активна ещё " + remaining(user.rubber_band_until));
+  if (Number(user.rubber_band_until || 0) > now) effects.push("Резинка: активна ещё " + remaining(user.rubber_band_until));  if (Number(user.coin_bonus_until || 0) > now) effects.push("Монета удачи: " + Number(user.coin_bonus_percent || 0) + "%, ещё " + remaining(user.coin_bonus_until));
+  if (Number(user.clover_bonus_until || 0) > now) effects.push("Клевер: +20% удачи, ещё " + remaining(user.clover_bonus_until));
+  if (Number(user.laptop_bonus_until || 0) > now) effects.push("Ноутбук: +5% удачи, ещё " + remaining(user.laptop_bonus_until));
+  if (Number(user.dimentor_tea_until || 0) > now) effects.push("Чай Диментора: +5% удачи, ещё " + remaining(user.dimentor_tea_until));
+  if (Number(user.pokofon_until || 0) > now) effects.push("Покофон: +16% удачи и защита от плохих эффектов, ещё " + remaining(user.pokofon_until));
+  if (Number(user.heart_luck_until || 0) > now) effects.push("Сердце: +6% удачи, ещё " + remaining(user.heart_luck_until));
+  if (Number(user.bad_luck_until || 0) > now && Number(user.rubber_band_until || 0) <= now) effects.push("Плохая удача: −" + Number(user.bad_luck_percent || 0) + "%, ещё " + remaining(user.bad_luck_until));
   if (Number(user.chef_buff_until || 0) > now) effects.push("Усиление повара: +15% к выплате за работу, ещё " + remaining(user.chef_buff_until));
   if (Number(user.work_bonus_until || 0) > now) effects.push("Временный бонус к работе: +" + Number(user.work_bonus_amount || 0) + "🌀, ещё " + remaining(user.work_bonus_until));
   if (Number(user.work_flat_until || 0) > now) effects.push("Фиксированная прибавка к работе: +" + Number(user.work_flat_amount || 0) + "🌀, ещё " + remaining(user.work_flat_until));
