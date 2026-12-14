@@ -777,10 +777,8 @@ async function handleUpdate(update, env) {
       !isStoreMessage(rawText) && !isDuelMessage(rawText) &&
       !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) &&
       !isMineMessage(rawText)));
-  // A reply to another participant or another bot is never an implicit AI request.
-  // The user must explicitly address GAMEbro in the message in that case.
-  if (["group", "supergroup"].includes(message.chat.type) &&
-      repliedToMessage && !repliedToGamebro && !explicitAIAddress) return;
+  // Replies to other participants must not trigger implicit AI replies, but
+  // explicit game commands in those replies still need normal command routing.
   if (!COMMANDS.includes(command) && !broadcastMatch && !descriptionCommand && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !isMineMessage(rawText) && !promoInputCandidate &&
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed) return;
