@@ -1130,8 +1130,8 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   if (item === "bear" || item === "heart") {
     await db.prepare("CREATE TABLE IF NOT EXISTS roulette_sessions (telegram_id TEXT PRIMARY KEY, blocked_until INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '')").run();
     const revived = await db.batch([
-      db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=? AND EXISTS (SELECT 1 FROM roulette_sessions WHERE telegram_id=? AND last_result='loss')").bind(userId,slot,item,userId),
-      db.prepare("UPDATE roulette_sessions SET blocked_until=?,last_result='revived' WHERE telegram_id=? AND last_result='loss' AND changes()>0").bind(now,userId),
+      db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=? AND EXISTS (SELECT 1 FROM roulette_sessions WHERE telegram_id=? AND last_result='loss' AND NOT (blocked_until>? AND blocked_until-last_played_at<=5))").bind(userId,slot,item,userId,now),
+      db.prepare("UPDATE roulette_sessions SET blocked_until=?,last_result='revived' WHERE telegram_id=? AND last_result='loss' AND NOT (blocked_until>? AND blocked_until-last_played_at<=5) AND changes()>0").bind(now,userId,now),
     ]);
     if(!Number(revived[0]?.meta?.changes||0)||!Number(revived[1]?.meta?.changes||0))
       return await replyUseError(env,chatId,fromButton,"Ты не проигрывал последнюю рулетку. Предмет сохранён.");
