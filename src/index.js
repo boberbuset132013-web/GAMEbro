@@ -1,5 +1,5 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
-import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward, selectDailyPromoRewards, PROMO_REWARD_ITEMS } from "./store.js";
+import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward, selectDailyPromoRewards, PROMO_REWARD_ITEMS, calculateWorkPromoChance } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
 import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState, sanitizeAIResponse, isReplyToBotMessage } from "./ai.js";
@@ -1055,15 +1055,7 @@ async function handleWork(message, user, env) {
   );
   const multipliedSubtotal = Math.trunc(subtotal * workMultiplier);
   const chefBuffActive = Number(player?.chef_buff_until || 0) > nowSeconds;
-  const promoChance = Math.min(1,
-    0.10 +
-    (Number(player?.promo_boost_until || 0) > nowSeconds ? 0.10 : 0) +
-    (Number(player?.sandwich_promo_until || 0) > nowSeconds ? 0.30 : 0) +
-    (Number(player?.kfc_promo_until || 0) > nowSeconds ? 0.50 : 0) +
-    (equippedPerk === "medallion" ? 0.18 : 0) +
-    (equippedPerk === "lollipop" ? 0.15 : 0) +
-    (chefBuffActive ? 0.15 : 0)
-  );
+  const promoChance = calculateWorkPromoChance(player || {},equippedPerk,nowSeconds);
   let workPromoCode = "";
   if (Math.random() < promoChance) {
     const rewardItem = PROMO_REWARD_ITEMS[randomInt(0,PROMO_REWARD_ITEMS.length-1)];
