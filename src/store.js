@@ -1067,7 +1067,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
       const chars="0123456789▓▒░█▄▀■□▪▫●○◘◙◖◗⌗#%&*+=<>|/\\\\@$~^";
       let noise=""; for(let i=0,n=8+Math.floor(Math.random()*9);i<n;i++) noise+=chars[Math.floor(Math.random()*chars.length)];
       const left=5*60-(now-last);
-      return await sendUseResult(env,chatId,fromButton,"<code>"+noise+"</code>\n\n<code>"+Math.floor(left/60)+":"+String(left%60).padStart(2,"0")+"</code>");
+      return await sendUseResult(env,chatId,fromButton,noise+"\n\n"+Math.floor(left/60)+":"+String(left%60).padStart(2,"0"));
     }
     await db.prepare("INSERT INTO app_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(key,String(now)).run();
     const outcomes=[
@@ -1089,7 +1089,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     if(outcome.kind==="promo") applied="промо-эффект не применяется: случайный дроп промокодов отключён";
     const chars="0123456789▓▒░█▄▀■□▪▫●○◘◙◖◗⌗#%&*+=<>|/\\\\@$~^";
     let noise=""; for(let i=0,n=10+Math.floor(Math.random()*13);i<n;i++) noise+=chars[Math.floor(Math.random()*chars.length)];
-    return await sendUseResult(env,chatId,fromButton,"<b>Г▲ИТ4</b>\n\n<code>"+noise+"</code>\n\n<code>"+applied+"</code>");
+    return await sendUseResult(env,chatId,fromButton,"Г▲ИТ4\n\n"+noise+"\n\n"+applied);
   }
   if (item === "bear" || item === "heart") {
     await db.prepare("CREATE TABLE IF NOT EXISTS roulette_sessions (telegram_id TEXT PRIMARY KEY, blocked_until INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '')").run();
