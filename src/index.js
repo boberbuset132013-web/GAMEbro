@@ -598,7 +598,15 @@ async function initializeSchema(db) {
     ["work_multiplier", "REAL NOT NULL DEFAULT 1"],
     ["beer_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
     ["kfc_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
-    ["tea_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["tea_bonus_until", "INTEGER NOT NULL DEFAULT 0"],    ["coin_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+        ["coin_bonus_percent", "REAL NOT NULL DEFAULT 0"],
+        ["clover_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+        ["laptop_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+        ["dimentor_tea_until", "INTEGER NOT NULL DEFAULT 0"],
+        ["pokofon_until", "INTEGER NOT NULL DEFAULT 0"],
+        ["bad_luck_until", "INTEGER NOT NULL DEFAULT 0"],
+        ["bad_luck_percent", "REAL NOT NULL DEFAULT 0"],
+        ["promo_boost_until", "INTEGER NOT NULL DEFAULT 0"],
   ];
 
   for (const [name, definition] of additions) {
