@@ -1013,6 +1013,67 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     await db.prepare("UPDATE users SET rubber_band_until=MAX(rubber_band_until,?)+259200,bad_luck_until=?,bad_luck_percent=0,coin_bonus_until=CASE WHEN coin_bonus_percent<0 THEN ? ELSE coin_bonus_until END,coin_bonus_percent=CASE WHEN coin_bonus_percent<0 THEN 0 ELSE coin_bonus_percent END WHERE telegram_id=?").bind(now,now,now,userId).run();
     return await sendUseResult(env,chatId,fromButton,"🩹 Резинка активирована на 3 дня: защита от плохих эффектов. При проигрыше в рулетке блокировка будет только 2 минуты.");
   }
+  if (item === "package_items") {
+    const key="package_"+userId;
+    const pending=await db.prepare("SELECT value FROM app_state WHERE key=?").bind(key).first();
+    let content=[];
+    try { content=JSON.parse(pending?.value||"[]"); } catch { content=[]; }
+    if(!Array.isArray(content)||!content.length) {
+      if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Пакет уже использован.");
+      await db.prepare("DELETE FROM app_state WHERE key=?").bind(key).run();
+      return await sendUseResult(env,chatId,fromButton,"📦 Пакет пуст.");
+    }
+    const free=await listFreeSlots(db,userId,0);
+    const valid=content.filter(id=>typeof id==="string"&&CATALOG[id]);
+    const invalid=content.filter(id=>typeof id!=="string"||!CATALOG[id]);
+    const rewards=valid.slice(0,free.length);
+    const leftovers=valid.slice(rewards.length).concat(invalid);
+    if(!rewards.length&&leftovers.length) return await replyUseError(env,chatId,fromButton,"📦 Нет свободных слотов или в пакете есть неподдерживаемые предметы. Пакет сохранён.");
+    if(rewards.length) {
+      const statements=rewards.map((id,index)=>db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) VALUES (?,?,?)").bind(userId,free[index],id));
+      await db.batch(statements);
+    }
+    if(leftovers.length) await db.prepare("UPDATE app_state SET value=? WHERE key=?").bind(JSON.stringify(leftovers),key).run();
+    else {
+      if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Не удалось удалить открытый пакет. Проверь инвентарь.");
+      await db.prepare("DELETE FROM app_state WHERE key=?").bind(key).run();
+    }
+    const list=rewards.map((id,index)=>"• "+itemLabel(id)+" → слот "+free[index]).join("\\n");
+    return await sendUseResult(env,chatId,fromButton,"📦 Пакет распакован!\\n"+(list||"Новых предметов нет.")+(leftovers.length?"\\n\\n⚠ Осталось в пакете: "+leftovers.length:""));
+  }
+
+  if (item === "glitch") {
+    const key="glitch_last_"+userId;
+    const previous=await db.prepare("SELECT value FROM app_state WHERE key=?").bind(key).first();
+    const last=Number(previous?.value||0);
+    if(now-last<5*60) {
+      const chars="0123456789▓▒░█▄▀■□▪▫●○◘◙◖◗⌗#%&*+=<>|/\\\\@$~^";
+      let noise=""; for(let i=0,n=8+Math.floor(Math.random()*9);i<n;i++) noise+=chars[Math.floor(Math.random()*chars.length)];
+      const left=5*60-(now-last);
+      return await sendUseResult(env,chatId,fromButton,"<code>"+noise+"</code>\\n\\n<code>"+Math.floor(left/60)+":"+String(left%60).padStart(2,"0")+"</code>");
+    }
+    await db.prepare("INSERT INTO app_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(key,String(now)).run();
+    const outcomes=[
+      {kind:"money",amount:500,label:"+500🌀"},{kind:"money",amount:1500,label:"+1500🌀"},{kind:"money",amount:-300,label:"−300🌀"},
+      {kind:"luck",amount:10,label:"+10% удачи 5 мин"},{kind:"bad",amount:10,label:"−10% удачи 5 мин"},
+      {kind:"cut",amount:5*60,label:"−5 мин к работе"},{kind:"add",amount:10*60,label:"+10 мин к работе"},
+      {kind:"promo",amount:15,label:"+15% промо 10 мин"},{kind:"nothing",amount:0,label:"ничего"},
+    ];
+    const outcome=outcomes[Math.floor(Math.random()*outcomes.length)];
+    let applied=outcome.label;
+    if(outcome.kind==="money") await db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?").bind(outcome.amount,userId).run();
+    if(outcome.kind==="luck") await db.prepare("UPDATE users SET coin_bonus_until=?,coin_bonus_percent=10 WHERE telegram_id=?").bind(now+5*60,userId).run();
+    if(outcome.kind==="bad") {
+      if(Number(user.pokofon_until||0)>now||Number(user.rubber_band_until||0)>now) applied="0 — защита сработала";
+      else await db.prepare("UPDATE users SET bad_luck_until=?,bad_luck_percent=10 WHERE telegram_id=?").bind(now+5*60,userId).run();
+    }
+    if(outcome.kind==="cut") await reduceWorkCooldown(db,userId,5*60);
+    if(outcome.kind==="add") await increaseWorkCooldown(db,userId,10*60);
+    if(outcome.kind==="promo") applied="промо-эффект не применяется: случайный дроп промокодов отключён";
+    const chars="0123456789▓▒░█▄▀■□▪▫●○◘◙◖◗⌗#%&*+=<>|/\\\\@$~^";
+    let noise=""; for(let i=0,n=10+Math.floor(Math.random()*13);i<n;i++) noise+=chars[Math.floor(Math.random()*chars.length)];
+    return await sendUseResult(env,chatId,fromButton,"<b>Г▲ИТ4</b>\\n\\n<code>"+noise+"</code>\\n\\n<code>"+applied+"</code>");
+  }
   if (item === "bear" || item === "heart") {
     await db.prepare("CREATE TABLE IF NOT EXISTS roulette_sessions (telegram_id TEXT PRIMARY KEY, blocked_until INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '')").run();
     const revived = await db.batch([
