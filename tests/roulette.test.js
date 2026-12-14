@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ROULETTE_COST, ROULETTE_WIN_CHANCE, ROULETTE_WIN_COOLDOWN_SECONDS,
-  ROULETTE_LOSS_COOLDOWN_SECONDS, isRouletteMessage, resolveRouletteRoll,
+  ROULETTE_LOSS_COOLDOWN_SECONDS, getRouletteLuckBonus, isRouletteMessage, resolveRouletteRoll,
 } from "../src/roulette.js";
 
 test("roulette command aliases are recognized",()=>{
@@ -27,4 +27,26 @@ test("tea adds ten percentage points to roulette win chance when active",()=>{
   assert.equal(resolveRouletteRoll(0.45,500,ROULETTE_WIN_CHANCE+0.10).won,true);
   assert.equal(resolveRouletteRoll(0.46,500,ROULETTE_WIN_CHANCE+0.10).won,false);
   assert.throws(()=>resolveRouletteRoll(0.1,500,1.1),RangeError);
+});
+
+test("legacy item luck effects stack and expire independently",()=>{
+  const now=1000;
+  const bonus=getRouletteLuckBonus({
+    tea_bonus_until:1100,
+    coin_bonus_until:1100,
+    coin_bonus_percent:18,
+    clover_bonus_until:1100,
+    laptop_bonus_until:1100,
+    dimentor_tea_until:1100,
+    pokofon_until:1100,
+    bad_luck_until:1100,
+    bad_luck_percent:10,
+  },now);
+  assert.equal(Number(bonus.toFixed(2)),0.56);
+  assert.equal(getRouletteLuckBonus({
+    tea_bonus_until:999,
+    coin_bonus_until:999,
+    coin_bonus_percent:18,
+    clover_bonus_until:999,
+  },now),0);
 });
