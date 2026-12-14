@@ -1,5 +1,5 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
-import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
+import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward, selectDailyPromoRewards } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
 import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState, sanitizeAIResponse, isReplyToBotMessage } from "./ai.js";
@@ -36,7 +36,6 @@ const WORK_REWARD_MAX = 300;
 const PROMO_SESSION_SECONDS = 5 * 60;
 const DAILY_PROMO_HOUR = 9;
 const schemaInitialization = new WeakMap();
-const DAILY_PROMO_REWARDS = ["bear", "coffee", "tea", "chocolate", "lemonade"];
 const GROUP_START_ACTIONS = Object.freeze({
   menu: { command: "меню", purpose: "открыть главное меню" },
   work: { command: "работать", purpose: "получить игровые очки" },
@@ -1269,8 +1268,9 @@ async function maybeGenerateDailyPromos(env) {
   await db.prepare("DELETE FROM promo_codes WHERE expires_at <= ?").bind(now).run();
 
   const dailyCodes = [];
-  for (let index = 0; index < DAILY_PROMO_REWARDS.length; index += 1) {
-    const reward = DAILY_PROMO_REWARDS[index];
+  const rewards = selectDailyPromoRewards();
+  for (let index = 0; index < rewards.length; index += 1) {
+    const reward = rewards[index];
     const code = randomPromoCode(12);
     await db.prepare(
       "INSERT OR REPLACE INTO promo_codes (code, reward_item, position, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
