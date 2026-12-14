@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SHOP_RANDOM_BOXES_ENABLED, buildShopBoxesText, isStoreMessage, redeemPromoReward, resolveBoxRewards, resolveDimentorFoodSet, resolveGiftReward } from "../src/store.js";
+import { SHOP_RANDOM_BOXES_ENABLED, PROMO_REWARD_ITEMS, buildShopBoxesText, isStoreMessage, redeemPromoReward, resolveBoxRewards, resolveDimentorFoodSet, resolveGiftReward, selectDailyPromoRewards } from "../src/store.js";
 
 test("the shop exposes fixed-price products only", () => {
   assert.equal(SHOP_RANDOM_BOXES_ENABLED, true);
@@ -115,4 +115,15 @@ test("daily promo codes redeem even when the sent code contains lowercase letter
   assert.equal(result.ok, true);
   assert.equal(result.slot, 1);
   assert.ok(statements.some(({ sql }) => sql.includes("UPPER(code) = ?")));
+});
+
+test("daily promo rewards rotate across the catalog and never include perks", () => {
+  const rewards = selectDailyPromoRewards(() => 0.5, 5);
+  assert.equal(rewards.length, 5);
+  assert.equal(new Set(rewards).size, 5);
+  assert.ok(rewards.every((item) => PROMO_REWARD_ITEMS.includes(item)));
+  for (const perk of ["medallion", "lollipop", "soda_hat", "chef_hat", "moon_medallion", "golden_coin"]) {
+    assert.equal(PROMO_REWARD_ITEMS.includes(perk), false);
+  }
+  assert.throws(() => selectDailyPromoRewards(() => 1, 5), RangeError);
 });
