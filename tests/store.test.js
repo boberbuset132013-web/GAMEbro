@@ -132,7 +132,7 @@ test("promo redemption rejects every perk even if it is stored in the promo tabl
   const db = {
     prepare(sql) {
       return { bind() { return { async first() {
-        if (sql.includes("SELECT reward_item, expires_at FROM promo_codes")) return { reward_item: "medallion", expires_at: 5000 };
+        if (sql.includes("SELECT reward_item, expires_at, owner_user_id FROM promo_codes")) return { reward_item: "medallion", expires_at: 5000 };
         throw new Error("Unexpected query: " + sql);
       } }; } };
     },
