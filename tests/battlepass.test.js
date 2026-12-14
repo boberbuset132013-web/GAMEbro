@@ -43,10 +43,13 @@ test("special rewards are placed in cells 10, 20, 25 and 30", () => {
   assert.deepEqual(getBattlePassReward(30), { type: "vip", days: 7, title: "👑 VIP на 7 дней" });
 });
 
-test("gold rewards are rare and never exceed 0.2 gold", () => {
+test("gold rewards follow the three-points-one-gold cycle and never exceed 0.2 gold", () => {
   const rewards = Array.from({ length: 30 }, (_, index) => getBattlePassReward(index + 1));
-  const gold = rewards.filter((reward) => reward.type === "gold");
-  assert.deepEqual(gold.map((reward) => reward.bits), [1, 2, 1]);
+  const gold = rewards
+    .map((reward, index) => ({ slot: index + 1, ...reward }))
+    .filter((reward) => reward.type === "gold");
+  assert.deepEqual(gold.map((reward) => reward.slot), [4, 8, 12, 16, 24, 28]);
+  assert.deepEqual(gold.map((reward) => reward.bits), [1, 2, 1, 2, 2, 1]);
   assert.ok(gold.every((reward) => reward.bits <= 2));
 });
 
