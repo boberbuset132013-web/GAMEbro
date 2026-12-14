@@ -73,6 +73,17 @@ const CATALOG = {
 const PERK_ITEM_IDS = new Set(["medallion", "lollipop", "soda_hat", "chef_hat", "moon_medallion", "golden_coin"]);
 export const PROMO_REWARD_ITEMS = Object.freeze(Object.keys(CATALOG).filter((itemId) => !PERK_ITEM_IDS.has(itemId)));
 
+export function calculateWorkPromoChance(player = {}, equippedPerk = "", nowSeconds = Math.floor(Date.now()/1000)) {
+  return Math.min(1,
+    0.10 +
+    (Number(player.promo_boost_until || 0) > nowSeconds ? 0.10 : 0) +
+    (Number(player.sandwich_promo_until || 0) > nowSeconds ? 0.30 : 0) +
+    (Number(player.kfc_promo_until || 0) > nowSeconds ? 0.50 : 0) +
+    (equippedPerk === "medallion" ? 0.18 : 0) +
+    (equippedPerk === "lollipop" ? 0.15 : 0) +
+    (Number(player.chef_buff_until || 0) > nowSeconds ? 0.15 : 0)
+  );
+}
 export function selectDailyPromoRewards(random = Math.random, count = 5) {
   if (typeof random !== "function" || !Number.isInteger(count) || count < 0 || count > PROMO_REWARD_ITEMS.length) throw new RangeError("Invalid daily promo reward selection.");
   const pool = [...PROMO_REWARD_ITEMS];
