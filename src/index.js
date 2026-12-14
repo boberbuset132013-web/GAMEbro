@@ -792,7 +792,7 @@ async function handleUpdate(update, env) {
     "ON CONFLICT(chat_id) DO UPDATE SET chat_type = excluded.chat_type, title = excluded.title, active = 1, last_seen_at = excluded.last_seen_at",
   ).bind(String(message.chat.id), String(message.chat.type || "private"), knownChatTitle, knownChatNow, knownChatNow).run();
   // Feature handlers receive the canonical command, including emoji-prefixed aliases.
-  const actionMessage = rawText.startsWith("/") || command !== lowered
+  const actionMessage = rawText.startsWith("/") || rawText !== message.text.trim() || command !== lowered
     ? { ...message, text: command }
     : message;
   await ensureUser(env.shop_db, message.from);
