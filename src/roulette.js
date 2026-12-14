@@ -18,7 +18,7 @@ export function getLegacyLuckBonus(effects = {}, now = Math.floor(Date.now()/100
   if (Number(effects.dimentor_tea_until||0) > now) bonus += 0.05;
   if (Number(effects.pokofon_until||0) > now) bonus += 0.16;
   if (Number(effects.heart_luck_until||0) > now) bonus += 0.06;
-  if (Number(effects.bad_luck_until||0) > now) bonus -= Number(effects.bad_luck_percent||0) / 100;
+  if (Number(effects.bad_luck_until||0) > now && Number(effects.rubber_band_until||0) <= now) bonus -= Number(effects.bad_luck_percent||0) / 100;
   return bonus;
 }
 
@@ -64,18 +64,20 @@ export async function handleRouletteMessage(message,env) {
     await sendMessage(env.BOT_TOKEN,chatId,"❌ Для рулетки нужно "+ROULETTE_COST+"🌀.");
     return true;
   }
-  const userEffects=await db.prepare("SELECT tea_bonus_until,coin_bonus_until,coin_bonus_percent,clover_bonus_until,laptop_bonus_until,dimentor_tea_until,pokofon_until,heart_luck_until,bad_luck_until,bad_luck_percent FROM users WHERE telegram_id=?").bind(userId).first();
+  const userEffects=await db.prepare("SELECT tea_bonus_until,coin_bonus_until,coin_bonus_percent,clover_bonus_until,laptop_bonus_until,dimentor_tea_until,pokofon_until,heart_luck_until,bad_luck_until,bad_luck_percent,rubber_band_until FROM users WHERE telegram_id=?").bind(userId).first();
   const effectiveWinChance=Math.max(0,Math.min(1,ROULETTE_WIN_CHANCE+getRouletteLuckBonus(userEffects,now)));
   const outcome=resolveRouletteRoll(Math.random(),randomInt(ROULETTE_WIN_MIN,ROULETTE_WIN_MAX),effectiveWinChance);
   if(outcome.won) await db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?").bind(outcome.reward,userId).run();
-  const blockedUntil=now+outcome.cooldown;
+  const rubberBandActive=Number(userEffects?.rubber_band_until||0)>now;
+  const cooldown=!outcome.won&&rubberBandActive?120:outcome.cooldown;
+  const blockedUntil=now+cooldown;
   await db.prepare("UPDATE roulette_sessions SET blocked_until=?,last_played_at=?,last_result=? WHERE telegram_id=?")
     .bind(blockedUntil,now,outcome.won?"win":"loss",userId).run();
   const user=await db.prepare("SELECT balance FROM users WHERE telegram_id=?").bind(userId).first();
   const text=outcome.won
     ?"🎰 <b>РУЛЕТКА GAMEbro</b>\n\n🎉 Повезло! Выигрыш: <b>+"+formatNumber(outcome.reward)+"🌀</b>\n💸 Ставка: −"+ROULETTE_COST+"🌀"
     :"🎰 <b>РУЛЕТКА GAMEbro</b>\n\n😵 Не повезло. Ставка потеряна: <b>−"+ROULETTE_COST+"🌀</b>.";
-  await sendMessage(env.BOT_TOKEN,chatId,text+"\n💰 Баланс: <b>"+formatNumber(user?.balance||0)+"🌀</b>\n⏳ Следующая игра через "+formatWait(outcome.cooldown)+".");
+  await sendMessage(env.BOT_TOKEN,chatId,text+"\n"+(!outcome.won&&rubberBandActive?"🩹 Резинка сократила блокировку до 2 минут.\n":"")+"💰 Баланс: <b>"+formatNumber(user?.balance||0)+"🌀</b>\n⏳ Следующая игра через "+formatWait(cooldown)+".");
   return true;
 }
 
