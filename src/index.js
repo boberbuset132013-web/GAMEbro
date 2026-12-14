@@ -1,5 +1,5 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
-import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward, selectDailyPromoRewards } from "./store.js";
+import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward, selectDailyPromoRewards, PROMO_REWARD_ITEMS } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
 import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState, sanitizeAIResponse, isReplyToBotMessage } from "./ai.js";
@@ -627,9 +627,13 @@ async function initializeSchema(db) {
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS promo_codes (" +
       "code TEXT PRIMARY KEY, reward_item TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, " +
-      "expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL" +
+      "expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, owner_user_id TEXT" +
     ")",
   ).run();
+  const promoColumns = await db.prepare("PRAGMA table_info(promo_codes)").all();
+  if (!(promoColumns.results || []).some((column) => column.name === "owner_user_id")) {
+    await db.prepare("ALTER TABLE promo_codes ADD COLUMN owner_user_id TEXT").run();
+  }
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS promo_redemptions (" +
       "code TEXT NOT NULL, telegram_id TEXT NOT NULL, redeemed_at INTEGER NOT NULL, " +
