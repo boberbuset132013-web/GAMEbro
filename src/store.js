@@ -1018,14 +1018,14 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     const outcomes = [
       { kind:"luck", text:"🍀 +20% удачи на 30 минут." },
       { kind:"bad_luck", text:"💀 −10% удачи на 30 минут." },
-      { kind:"promo", text:"🎫 Старое усиление случайного промокода не используется в текущей версии. Зелье сохранено." },
+      { kind:"promo", text:"🎫 +10% к шансу получить промокод на 30 минут." },
       { kind:"work", text:"⏱ Таймер работы сокращён на 15 минут." },
       { kind:"nothing", text:"😐 Зелье оказалось водой." },
     ];
     const outcome=outcomes[Math.floor(Math.random()*outcomes.length)];
-    if(outcome.kind==="promo") return await replyUseError(env,chatId,fromButton,"🧪 "+outcome.text);
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Зелье хаоса уже использовано.");
     if(outcome.kind==="luck") await db.prepare("UPDATE users SET coin_bonus_until=?,coin_bonus_percent=20 WHERE telegram_id=?").bind(now+30*60,userId).run();
+    if(outcome.kind==="promo") await db.prepare("UPDATE users SET promo_boost_until=MAX(promo_boost_until,?) WHERE telegram_id=?").bind(now+30*60,userId).run();
     if(outcome.kind==="bad_luck") {
       const protectedNow=Number(user.pokofon_until||0)>now;
       if(protectedNow) outcome.text="🎵 Покофон защитил от плохого эффекта.";
@@ -1095,7 +1095,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     }
     if(outcome.kind==="cut") await reduceWorkCooldown(db,userId,5*60);
     if(outcome.kind==="add") await increaseWorkCooldown(db,userId,10*60);
-    if(outcome.kind==="promo") applied="промо-эффект не применяется: случайный дроп промокодов отключён";
+    if(outcome.kind==="promo"){await db.prepare("UPDATE users SET promo_boost_until=MAX(promo_boost_until,?) WHERE telegram_id=?").bind(now+10*60,userId).run();applied="+10% к шансу промокода на 10 минут";}
     const chars="0123456789▓▒░█▄▀■□▪▫●○◘◙◖◗⌗#%&*+=<>|/\\\\@$~^";
     let noise=""; for(let i=0,n=10+Math.floor(Math.random()*13);i<n;i++) noise+=chars[Math.floor(Math.random()*chars.length)];
     return await sendUseResult(env,chatId,fromButton,"Г▲ИТ4\n\n"+noise+"\n\n"+applied);
@@ -1178,13 +1178,11 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,"🍵 −8 минут к таймеру работы и +5% удачи на 30 минут.");
   }
   if (item === "dimentor_burger" || item === "dimentor_sandwich" || item === "dimentor_lunch" || item === "dimentor_coffee" || item === "dimentor_chocolate") {
-    if(item==="dimentor_sandwich" && (!await hasOwnedPerk(db,userId,"chef_hat") || String(user.equipped_item||"")!=="chef_hat"))
-      return await replyUseError(env,chatId,fromButton,"🥪 Старый бонус промокода недоступен, а перк «Повар» не экипирован. Предмет сохранён.");
     // The old sandwich promo-chance bonus is unavailable in this Worker; the item can still trigger the Chef perk below.
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     let message="";
     if(item==="dimentor_burger"){await db.prepare("UPDATE users SET balance=balance+500 WHERE telegram_id=?").bind(userId).run();await setNextWorkBonus(db,userId,300,20*60);message="🍔 +500🌀 и +300🌀 к следующей работе на 20 минут.";}
-    if(item==="dimentor_sandwich")message="🥪 Старый бонус +30% к шансу случайного промокода отключён: в текущем Worker нет такого случайного дропа.";
+    if(item==="dimentor_sandwich"){await db.prepare("UPDATE users SET sandwich_promo_until=MAX(sandwich_promo_until,?) WHERE telegram_id=?").bind(now+30*60,userId).run();message="🥪 +30 процентных пунктов к шансу промокода на 30 минут."; }
     if(item==="dimentor_lunch"){await reduceWorkCooldown(db,userId,10*60);await db.prepare("UPDATE users SET coin_bonus_until=?,coin_bonus_percent=10 WHERE telegram_id=?").bind(now+20*60,userId).run();message="🍱 −10 минут к работе и +10% удачи на 20 минут.";}
     if(item==="dimentor_coffee"){await reduceWorkCooldown(db,userId,25*60);await reduceRouletteCooldown(db,userId,5*60);await db.prepare("UPDATE users SET bad_luck_until=?,bad_luck_percent=0,coin_bonus_until=CASE WHEN coin_bonus_percent<0 THEN ? ELSE coin_bonus_until END,coin_bonus_percent=CASE WHEN coin_bonus_percent<0 THEN 0 ELSE coin_bonus_percent END WHERE telegram_id=?").bind(now,now,userId).run();message="☕ −25 минут к работе, −5 минут блокировки рулетки и сняты негативные эффекты.";}
     if(item==="dimentor_chocolate"){await setNextWorkBonus(db,userId,1000,15*60);await db.prepare("UPDATE users SET coin_bonus_until=?,coin_bonus_percent=15 WHERE telegram_id=?").bind(now+15*60,userId).run();message="🍫 +1 000🌀 к следующей работе и +15% удачи на 15 минут.";}
@@ -1353,7 +1351,7 @@ async function getStoreUser(db, userId) {
     "SELECT telegram_id, balance, gold, gold_bits, equipped_item, vip_permanent, vip_until, " +
     "blue_check, backpack_until, rubber_band_until, chef_buff_until, work_bonus_until, work_bonus_amount, " +
     "work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until, shop_discount_until, shop_discount_pct, " +
-    "pass_bag_until, pass_bag_start_slot, pass_bag_end_slot, pass_next_work_bonus, pass_next_work_multiplier, pass_luck_until, pass_luck_percent, coin_bonus_until, coin_bonus_percent, clover_bonus_until, laptop_bonus_until, dimentor_tea_until, pokofon_until, bad_luck_until, bad_luck_percent, promo_boost_until, heart_luck_until FROM users WHERE telegram_id = ?",
+    "pass_bag_until, pass_bag_start_slot, pass_bag_end_slot, pass_next_work_bonus, pass_next_work_multiplier, pass_luck_until, pass_luck_percent, coin_bonus_until, coin_bonus_percent, clover_bonus_until, laptop_bonus_until, dimentor_tea_until, pokofon_until, bad_luck_until, bad_luck_percent, promo_boost_until, heart_luck_until, kfc_promo_until, sandwich_promo_until FROM users WHERE telegram_id = ?",
   ).bind(userId).first();
   if (!user) throw new Error("Player profile does not exist.");
   return user;
@@ -1518,10 +1516,11 @@ export async function getPlayerAIContext(db, userId) {
 export async function redeemPromoReward(db, userId, code, now = Math.floor(Date.now() / 1000)) {
   const normalized = String(code || "").trim().toUpperCase();
   const promo = await db.prepare(
-    "SELECT reward_item, expires_at FROM promo_codes WHERE UPPER(code) = ?",
+    "SELECT reward_item, expires_at, owner_user_id FROM promo_codes WHERE UPPER(code) = ?",
   ).bind(normalized).first();
 
   if (!promo) return { ok: false, reason: "not_found", message: "Промокод не найден." };
+  if (promo.owner_user_id && String(promo.owner_user_id) !== String(userId)) return { ok: false, reason: "not_found", message: "Промокод не найден." };
   if (Number(promo.expires_at || 0) <= now) {
     return { ok: false, reason: "expired", message: "Срок действия промокода истёк." };
   }
