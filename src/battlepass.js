@@ -51,9 +51,13 @@ export function getBattlePassReward(slot) {
   if (cell === 20) return { type: "item", item: "battlepass_icicle", title: "🧊 Сосулька · 10 использований" };
   if (cell === 25) return { type: "item", item: "battlepass_dimentor_cookies", title: "🍪 Имбирные печеньки Диментора" };
   if (cell === 30) return { type: "vip", days: 7, title: "👑 VIP на 7 дней" };
-  if (cell === 6) return { type: "gold", bits: 1, title: "💠 0,1 голды" };
-  if (cell === 15) return { type: "gold", bits: 2, title: "💠 0,2 голды" };
-  if (cell === 24) return { type: "gold", bits: 1, title: "💠 0,1 голды" };
+  // Основной цикл наград: 3 ячейки с очками, затем 1 ячейка с голдой.
+  // Особые награды на контрольных ячейках выше имеют приоритет.
+  if (cell % 4 === 0) {
+    const bits = (Math.floor(cell / 4) % 2 === 0) ? 2 : 1;
+    const gold = (bits / 10).toLocaleString("ru-RU");
+    return { type: "gold", bits, title: "💠 " + gold + " голды" };
+  }
   return { type: "points", amount: 100 + cell * 40, title: "🌀 +" + (100 + cell * 40) + " очков" };
 }
 

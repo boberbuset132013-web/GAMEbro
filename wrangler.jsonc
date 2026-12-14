@@ -18,5 +18,10 @@
     "crons": [
       "* * * * *"
     ]
+  },
+  "previews": {
+    "ai": {
+      "binding": "AI"
+    }
   }
 }

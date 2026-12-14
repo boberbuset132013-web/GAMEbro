@@ -87,16 +87,16 @@ test("baitless cast takes three times longer before reductions", () => {
   assert.equal(calculateBiteWait({baitLevel:1,baitCount:10,random:()=>0}), 10);
 });
 
-test("pull force waits two seconds and drains only one tick per interaction", () => {
-  const pull = {startedAtMs:100000,force:10,drain:2,drainedTicks:0};
-  assert.deepEqual(getPullDrain(pull,101999), {force:10,drainedTicks:0,nextDrainAtMs:102000});
-  const first = getPullDrain(pull,102000);
-  assert.deepEqual(first, {force:8,drainedTicks:1,nextDrainAtMs:103500});
-  assert.deepEqual(getPullDrain({...pull,...first},102500), first);
-  const delayed = getPullDrain({...pull,...first},110000);
-  assert.deepEqual(delayed, {force:6,drainedTicks:2,nextDrainAtMs:111500});
-  assert.deepEqual(getPullDrain({...pull,...delayed},111500), {force:4,drainedTicks:3,nextDrainAtMs:113000});
+test("pull stamina waits 3.5 seconds and drains every two seconds independently of progress", () => {
+  const pull = {startedAtMs:100000,force:0,stamina:10,drain:1,drainedTicks:0};
+  assert.deepEqual(getPullDrain(pull,103499), {stamina:10,drainedTicks:0,nextDrainAtMs:103500});
+  const first = getPullDrain(pull,103500);
+  assert.deepEqual(first, {stamina:9,drainedTicks:1,nextDrainAtMs:105500});
+  assert.deepEqual(getPullDrain({...pull,...first},104000), first);
+  const second = getPullDrain({...pull,...first},105500);
+  assert.deepEqual(second, {stamina:8,drainedTicks:2,nextDrainAtMs:107500});
 });
+
 
 test("fishing messages include fishing, catch, selling and pending-item commands", () => {
   for (const command of ["рыбачить","рыбалка","улов","мой улов","рыба","продать улов","продать рыбу","забрать предметы рыбалки"]) {
@@ -105,15 +105,16 @@ test("fishing messages include fishing, catch, selling and pending-item commands
   assert.equal(isFishingMessage("магазин"), false);
 });
 
-test("a delayed callback cannot instantly drain all missed pull ticks", () => {
+test("delayed fishing callback accounts for every elapsed stamina tick", () => {
   const startedAtMs = 50000;
-  const pull = {startedAtMs,force:10,drain:1,drainedTicks:0};
-  assert.equal(getPullDrain(pull,startedAtMs+1999).force,10);
-  const delayed = getPullDrain(pull,startedAtMs+20000);
-  assert.equal(delayed.force,9);
-  assert.equal(delayed.drainedTicks,1);
+  const pull = {startedAtMs,force:0,stamina:12,drain:1,drainedTicks:0};
+  assert.equal(getPullDrain(pull,startedAtMs+3499).stamina,12);
+  const delayed = getPullDrain(pull,startedAtMs+19500);
+  assert.equal(delayed.stamina,3);
+  assert.equal(delayed.drainedTicks,9);
   assert.equal(delayed.nextDrainAtMs,startedAtMs+21500);
 });
+
 
 test("fishing item IDs display their actual crate and boost names", () => {
   assert.equal(fishingItemLabel("box_wooden"), "📦 Деревянный ящик");

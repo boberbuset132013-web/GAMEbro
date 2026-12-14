@@ -5,8 +5,8 @@ const BITE_MIN_SECONDS = 10;
 const BITE_MAX_SECONDS = 40;
 const BITE_WINDOW_SECONDS = 120;
 const CAST_COOLDOWN_SECONDS = 15;
-const PULL_FIRST_DELAY_MS = 2000;
-const PULL_TICK_MS = 1500;
+const PULL_FIRST_DELAY_MS = 3500;
+const PULL_TICK_MS = 2000;
 const BASE_SLOTS = 20;
 const VIP_EXTRA_SLOTS = 10;
 const BACKPACK_EXTRA_SLOTS = 7;
@@ -218,13 +218,15 @@ export function calculateBiteWait({baitLevel,baitCount,biteSpeed=0,random=Math.r
 export function getPullDrain(pull, nowMs = Date.now()) {
   const startedAtMs = Number(pull.startedAtMs || (Number(pull.startedAt || 0) * 1000));
   const nextDrainAtMs = Number(pull.nextDrainAtMs || (startedAtMs + PULL_FIRST_DELAY_MS));
-  const force = Number(pull.force)||0;
-  const drainedTicks = Number(pull.drainedTicks)||0;
-  if (nowMs < nextDrainAtMs) return { force, drainedTicks, nextDrainAtMs };
+  const stamina = Math.max(0, Number.isFinite(Number(pull.stamina)) ? Number(pull.stamina) : 12 + (Number(pull.power) || 1) * 2);
+  const drainedTicks = Number(pull.drainedTicks) || 0;
+  if (nowMs < nextDrainAtMs) return { stamina, drainedTicks, nextDrainAtMs };
+  const ticksDue = Math.floor((nowMs - nextDrainAtMs) / PULL_TICK_MS) + 1;
+  const drain = Math.max(1, Number(pull.drain) || 1);
   return {
-    force:Math.max(0,force-(Number(pull.drain)||1)),
-    drainedTicks:drainedTicks+1,
-    nextDrainAtMs:nowMs+PULL_TICK_MS,
+    stamina: Math.max(0, stamina - ticksDue * drain),
+    drainedTicks: drainedTicks + ticksDue,
+    nextDrainAtMs: nextDrainAtMs + ticksDue * PULL_TICK_MS,
   };
 }
 
@@ -667,11 +669,10 @@ async function startCast(env,chatId,userId,messageId) {
   const player=await ensurePlayer(env.shop_db,userId),state=player.state,now=Math.floor(Date.now()/1000);
   if(state.pull) {
     const drained=getPullDrain(state.pull,Date.now());
-    state.pull.force=drained.force;
+    state.pull.stamina=drained.stamina;
     state.pull.drainedTicks=drained.drainedTicks;
     state.pull.nextDrainAtMs=drained.nextDrainAtMs;
-    state.pull.nextDrainAtMs=drained.nextDrainAtMs;
-    if(state.pull.force<=0) {
+    if(state.pull.stamina<=0) {
       state.pull=null;
       state.cooldownUntil=now+CAST_COOLDOWN_SECONDS;
       if(!await savePlayer(env.shop_db,userId,player)) return await sendText(env,chatId,"Состояние рыбалки обновилось. Открой меню ещё раз.",null,messageId);
@@ -767,6 +768,7 @@ function buildPull(state,kind,details,now) {
   const power=RODS[state.rod].power+boostValue(state,"pull_bonus",now);
   return {
     id:randomId(),kind,force:0,target,power,
+    stamina:12+power*2,
     drain:kind==="box"?BOXES[details.boxKey].drain:PULL_DRAIN_BY_RARITY[details.rarity],
     correctPos:randomInt(0,2),startedAt:now,startedAtMs:Date.now(),nextDrainAtMs:Date.now()+PULL_FIRST_DELAY_MS,drainedTicks:0,
     boxKey:details.boxKey||null,fish:details.fish||null,fishLoc:details.loc||state.loc,
@@ -810,8 +812,8 @@ function pullText(pull,notice="") {
   const bar="█".repeat(filled)+"░".repeat(barLength-filled);
   const title=pull.kind==="box"?"📦 Ящик":(pull.fish?pull.fish[0]+" Что-то на крючке":"🐟 Рыба");
   return "🎣 <b>ТЯНИ!</b>\n\n"+title+"\n\n📊 ["+bar+"] "+pull.force+"/"+pull.target+
-    "\n💪 +"+pull.power+" за точное нажатие · 📉 −"+pull.drain+" за тик\n\n"+
-    "Нажимай кнопку с 🎯. Сила тяги начинает убывать через 2 секунды, затем теряется не более одного тика за нажатие и не чаще раза в 1,5 секунды."+(notice?"\n\n"+notice:"");
+    "\n💪 +"+pull.power+" за точное нажатие · 🪫 Запас сил: "+pull.stamina+" · 📉 −"+pull.drain+" за 2 сек.\n\n"+
+    "Запас сил начинает уменьшаться через 3,5 секунды после начала вываживания. Слабая рыба отнимает 1 единицу за 2 секунды, сильная — больше."+(notice?"\n\n"+notice:"");
 }
 async function showPull(env,chatId,userId,pull,messageId,notice="") {
   return await sendText(env,chatId,pullText(pull,notice),pullKeyboard(userId,pull),messageId);
@@ -822,8 +824,8 @@ async function pullClick(env,query,userId,pullId,position,awardAchievement) {
   const pull=state.pull;
   if(!pull||pull.id!==pullId) return await answerCallback(env,query,"Игра уже завершена.",true);
   const drained=getPullDrain(pull,Date.now());
-  pull.force=drained.force;pull.drainedTicks=drained.drainedTicks;pull.nextDrainAtMs=drained.nextDrainAtMs;
-  if(pull.force<=0) {
+  pull.stamina=drained.stamina;pull.drainedTicks=drained.drainedTicks;pull.nextDrainAtMs=drained.nextDrainAtMs;
+  if(pull.stamina<=0) {
     state.pull=null;state.cooldownUntil=now+CAST_COOLDOWN_SECONDS;
     if(!await savePlayer(env.shop_db,userId,player)) return await answerCallback(env,query,"Состояние игры обновилось.",true);
     await answerCallback(env,query,"Сила тяги закончилась.",true);
