@@ -17,6 +17,68 @@ const BOT_DESCRIPTION = "❄🎄GAMEbro — бот для веселья в ча
 const BOT_DESCRIPTION_LANGUAGES = Object.freeze(["ru", "en", "fr", "de"]);
 const BOT_PROFILE_REPAIR_INTERVAL_MS = 60 * 1000;
 const WEBHOOK_REPAIR_INTERVAL_MS = 60 * 1000;
+const GROUP_MESSAGE_ACCESS_ERROR = "Telegram не разрешает читать все сообщения групп.";
+
+export async function ensureTelegramGroupMessageAccess(token, fetchImpl = fetch) {
+  if (!token || typeof fetchImpl !== "function") {
+    return { checked: false, enabled: null, repaired: false, error: "BOT_TOKEN or fetch is unavailable." };
+  }
+
+  const callTelegram = async (method, payload) => {
+    let response;
+    try {
+      response = await fetchImpl("https://api.telegram.org/bot" + token + "/" + method, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        ...(payload ? { body: JSON.stringify(payload) } : {}),
+      });
+    } catch (error) {
+      return { ok: false, error: String(error?.message || "Telegram request failed").slice(0, 180) };
+    }
+
+    let result;
+    try {
+      result = await response.json();
+    } catch {
+      return { ok: false, error: "Telegram returned an unreadable response." };
+    }
+
+    if (!response.ok || result?.ok !== true) {
+      return {
+        ok: false,
+        error: String(result?.description || ("Telegram " + method + " failed")).slice(0, 180),
+      };
+    }
+    return { ok: true, result: result.result };
+  };
+
+  const current = await callTelegram("getMe");
+  if (!current.ok) {
+    return { checked: false, enabled: null, repaired: false, error: current.error };
+  }
+  if (current.result?.can_read_all_group_messages === true) {
+    return { checked: true, enabled: true, repaired: false, error: null };
+  }
+
+  const settings = await callTelegram("setMySettings", { can_read_all_group_messages: true });
+  if (!settings.ok) {
+    return { checked: true, enabled: false, repaired: false, error: settings.error };
+  }
+
+  const verified = await callTelegram("getMe");
+  if (!verified.ok) {
+    return { checked: false, enabled: null, repaired: true, error: verified.error };
+  }
+
+  const enabled = verified.result?.can_read_all_group_messages === true;
+  return {
+    checked: true,
+    enabled,
+    repaired: enabled,
+    error: enabled ? null : GROUP_MESSAGE_ACCESS_ERROR,
+  };
+}
+
 const CANONICAL_WORKER_ORIGIN = "https://mybot.boberbuset132013.workers.dev";
 let webhookRepairAt = 0;
 let webhookRepairToken = "";
@@ -100,6 +162,10 @@ const COMMANDS = [
 export default {
   async scheduled(event, env) {
     if (env.BOT_TOKEN) {
+      const groupAccess = await ensureTelegramGroupMessageAccess(env.BOT_TOKEN);
+      if (!groupAccess.enabled) {
+        console.error("Telegram group-message access is not enabled:", groupAccess.error || "Verification failed");
+      }
       try {
         await enforceTelegramBotProfile(env.BOT_TOKEN);
       } catch (error) {
@@ -381,12 +447,16 @@ async function setupWebhook(request, env) {
 }
 
 async function healthCheck(env, workerOrigin) {
+  const groupMessageAccess = env.BOT_TOKEN
+    ? await ensureTelegramGroupMessageAccess(env.BOT_TOKEN)
+    : { checked: false, enabled: null, repaired: false, error: "BOT_TOKEN is not configured" };
   const profile = env.BOT_TOKEN
     ? await enforceTelegramBotProfile(env.BOT_TOKEN)
     : { ok: false, error: "BOT_TOKEN is not configured" };
   let webhook = await getWebhookDiagnostics(env, workerOrigin);
   if (webhook.checked === true &&
-      (!webhook.configured || webhook.urlMatchesWorker === false || webhook.callbackQueriesEnabled === false)) {
+      (!webhook.configured || webhook.urlMatchesWorker === false || webhook.callbackQueriesEnabled === false ||
+       webhook.messageUpdatesEnabled === false)) {
     const repair = await repairTelegramWebhook(env, workerOrigin);
     webhook = await getWebhookDiagnostics(env, workerOrigin);
     webhook.repair = repair;
@@ -394,7 +464,7 @@ async function healthCheck(env, workerOrigin) {
   const buttons = getButtonDiagnostics(webhook);
   if (!env.shop_db) {
     return Response.json(
-      { ok: false, bot: "GAMEbro", database: "not_configured", webhook, buttons },
+      { ok: false, bot: "GAMEbro", database: "not_configured", groupMessageAccess, webhook, buttons },
       { status: 503 },
     );
   }
@@ -409,6 +479,7 @@ async function healthCheck(env, workerOrigin) {
       usersTable: "ready",
       playerCount: Number(row?.total || 0),
       profile,
+      groupMessageAccess,
       webhook,
       buttons,
       commands: COMMANDS,
@@ -420,6 +491,7 @@ async function healthCheck(env, workerOrigin) {
         ok: false,
         bot: "GAMEbro",
         database: "not_ready",
+        groupMessageAccess,
         webhook,
         buttons,
         hint: "D1 binding shop_db is present, but the database query failed. Check Cloudflare D1 permissions and database status.",
@@ -538,6 +610,7 @@ async function getWebhookDiagnostics(env, workerOrigin) {
       checked: true,
       configured: Boolean(info.url),
       urlMatchesWorker: expectedUrl ? info.url === expectedUrl : null,
+      messageUpdatesEnabled: allowed ? allowed.includes("message") : true,
       callbackQueriesEnabled: allowed ? allowed.includes("callback_query") : true,
       allowedUpdates: allowed,
       pendingUpdates: Number(info.pending_update_count || 0),
