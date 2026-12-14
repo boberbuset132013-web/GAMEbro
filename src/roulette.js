@@ -60,8 +60,8 @@ export async function handleRouletteMessage(message,env) {
   await db.prepare("CREATE TABLE IF NOT EXISTS roulette_sessions (telegram_id TEXT PRIMARY KEY, blocked_until INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '')").run();
   await db.prepare("INSERT OR IGNORE INTO roulette_sessions (telegram_id,blocked_until,last_played_at,last_result) VALUES (?,0,0,'')")
     .bind(userId).run();
-  const reserved=await db.prepare("UPDATE roulette_sessions SET blocked_until=? WHERE telegram_id=? AND blocked_until<=?")
-    .bind(reservationUntil,userId,now).run();
+  const reserved=await db.prepare("UPDATE roulette_sessions SET blocked_until=?,last_played_at=? WHERE telegram_id=? AND blocked_until<=?")
+    .bind(reservationUntil,now,userId,now).run();
   if(!Number(reserved.meta?.changes||0)) {
     const row=await db.prepare("SELECT blocked_until FROM roulette_sessions WHERE telegram_id=?").bind(userId).first();
     const left=Math.max(1,Number(row?.blocked_until||now)-now);
