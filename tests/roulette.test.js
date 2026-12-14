@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ROULETTE_COST, ROULETTE_WIN_CHANCE, ROULETTE_WIN_COOLDOWN_SECONDS,
-  ROULETTE_LOSS_COOLDOWN_SECONDS, applyLegacyGameReward, getLegacyLuckBonus, getRouletteLuckBonus, isRouletteMessage, resolveRouletteRoll,
+  ROULETTE_LOSS_COOLDOWN_SECONDS, applyLegacyGameReward, getLegacyLuckBonus, getRouletteLossCooldown, getRouletteLuckBonus, isRouletteMessage, resolveRouletteRoll,
 } from "../src/roulette.js";
 
 test("roulette command aliases are recognized",()=>{
@@ -80,4 +80,10 @@ test("legacy item effects modify game payouts",()=>{
     coin_bonus_until:1100,
     coin_bonus_percent:-3,
   },1000),485);
+});
+
+test("Soda Hat, Moon Medallion and Rubber Band modify roulette loss cooldown",()=>{
+  assert.equal(getRouletteLossCooldown(600,{equipped_item:"soda_hat"},1000),300);
+  assert.equal(getRouletteLossCooldown(600,{equipped_item:"moon_medallion"},1000),300);
+  assert.equal(getRouletteLossCooldown(600,{equipped_item:"soda_hat",rubber_band_until:1100},1000),120);
 });
