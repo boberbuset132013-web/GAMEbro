@@ -768,9 +768,9 @@ async function increaseWorkCooldown(db,userId,seconds) {
 }
 async function reduceRouletteCooldown(db,userId,seconds) {
   await db.prepare("CREATE TABLE IF NOT EXISTS roulette_sessions (telegram_id TEXT PRIMARY KEY, blocked_until INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '')").run();
-  const row=await db.prepare("SELECT blocked_until,last_result FROM roulette_sessions WHERE telegram_id=?").bind(userId).first();
+  const row=await db.prepare("SELECT blocked_until,last_result,last_played_at FROM roulette_sessions WHERE telegram_id=?").bind(userId).first();
   const now=Math.floor(Date.now()/1000),blocked=Number(row?.blocked_until||0);
-  if(row?.last_result!=="loss"||blocked<=now)return false;
+  if(row?.last_result!=="loss"||blocked<=now||(blocked-now<=5&&blocked-Number(row?.last_played_at||0)<=5))return false;
   const result=await db.prepare("UPDATE roulette_sessions SET blocked_until=? WHERE telegram_id=? AND last_result=? AND blocked_until=?").bind(Math.max(now,blocked-seconds),userId,"loss",blocked).run();
   return Number(result.meta?.changes||0)>0;
 }
