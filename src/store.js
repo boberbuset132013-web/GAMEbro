@@ -1114,11 +1114,15 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,"⚡ Оставшееся время до работы уменьшено вдвое.");
   }
   if (item === "flashka") {
-    const other=await db.prepare("SELECT item_id FROM inventory WHERE telegram_id=? AND slot<>? AND item_id NOT IN ('medallion','lollipop','soda_hat','chef_hat','diamond','backpack','rubber_band','bear','heart','tea','coin','clover','mirror','package_items','t_488','glitch','beer','pistol','pills_jar','dice_of_fate','crystal_ball','chaos_potion','small_gift_box','big_gift_box','mystery_box','iron_box','drinks_box','dimentor_food_set') ORDER BY slot ASC LIMIT 1").bind(userId,slot).first();
-    if(!other)return await replyUseError(env,chatId,fromButton,"💾 Нет подходящего предмета для копирования. Флешка сохранена.");
-    const changed=await db.prepare("UPDATE inventory SET item_id=?,uses_left=NULL,expires_at=NULL WHERE telegram_id=? AND slot=? AND item_id='flashka'").bind(other.item_id,userId,slot).run();
-    if(!Number(changed.meta?.changes||0))return await replyUseError(env,chatId,fromButton,"Флешка уже использована.");
-    return await sendUseResult(env,chatId,fromButton,"💾 Скопирован предмет: "+itemLabel(other.item_id)+".");
+    const rows=await db.prepare("SELECT item_id FROM inventory WHERE telegram_id=? AND slot<>? ORDER BY slot").bind(userId,slot).all();
+    const otherItems=(rows.results||[]).filter(entry=>CATALOG[entry.item_id]);
+    if(!otherItems.length)return await replyUseError(env,chatId,fromButton,"💾 Нет других предметов. Флешка сохранена.");
+    const free=await listFreeSlots(db,userId,slot);
+    if(!free.length)return await replyUseError(env,chatId,fromButton,"💾 Нужен ещё один свободный слот для копии. Флешка сохранена.");
+    const chosen=otherItems[Math.floor(Math.random()*otherItems.length)].item_id;
+    if(!await consumeInventoryItem(db,userId,slot,item))return await replyUseError(env,chatId,fromButton,"Флешка уже использована.");
+    await db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) VALUES (?,?,?)").bind(userId,free[0],chosen).run();
+    return await sendUseResult(env,chatId,fromButton,"💾 Скопирован предмет: "+itemLabel(chosen)+" → слот "+free[0]+".");
   }
   if (item === "wand") {
     const pool=["bear","coffee","tea","beer","chocolate","pistol","lemonade","coin","flashka","energy","clover","laptop","milkshake","heart","dimentor_tea","dimentor_food_set","dimentor_burger","dimentor_sandwich","dimentor_lunch","dimentor_coffee","dimentor_chocolate","spaghetti","package_items","mirror","suspicious_eye","glasses","dice_of_fate","crystal_ball","chaos_potion","pills_jar","kfc_wings_box","first_aid_kit","yellow_light_jar","yellow_light_barrel","magnet","pokofon","golden_coin","t_488","glitch"];
