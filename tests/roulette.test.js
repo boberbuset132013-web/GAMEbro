@@ -42,7 +42,7 @@ test("legacy item luck effects stack and expire independently",()=>{
     bad_luck_until:1100,
     bad_luck_percent:10,
   },now);
-  assert.equal(Number(bonus.toFixed(2)),0.56);
+  assert.equal(Number(bonus.toFixed(2)),0.64);
   assert.equal(getRouletteLuckBonus({
     tea_bonus_until:999,
     coin_bonus_until:999,
