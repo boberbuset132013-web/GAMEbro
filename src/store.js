@@ -1068,6 +1068,21 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,"📦 Пакет распакован!\n"+(list||"Новых предметов нет.")+(leftovers.length?"\n\n⚠ Осталось в пакете: "+leftovers.length:""));
   }
 
+  if (item === "t_488") {
+    let code="";
+    for(let attempt=0;attempt<5&&!code;attempt+=1) {
+      const bits=Array.from({length:24},()=>Math.random()<0.5?"0":"1").join("");
+      const candidate="GL"+bits;
+      const inserted=await db.prepare("INSERT OR IGNORE INTO promo_codes (code,reward_item,position,expires_at,created_at,owner_user_id) VALUES (?,'glitch',0,?,?,?)").bind(candidate,now+24*60*60,now,userId).run();
+      if(Number(inserted.meta?.changes||0)>0) code=candidate;
+    }
+    if(!code) return await replyUseError(env,chatId,fromButton,"t_488 не смог создать промокод. Предмет сохранён.");
+    if(!await consumeInventoryItem(db,userId,slot,item)) {
+      await db.prepare("DELETE FROM promo_codes WHERE code=? AND owner_user_id=?").bind(code,userId).run();
+      return await replyUseError(env,chatId,fromButton,"Предмет уже использован. Промокод отменён.");
+    }
+    return await sendUseResult(env,chatId,fromButton,"t_488\n\n"+code+"\nНаграда: Г▲ИТ4. Срок: 24 часа. Промокод личный.");
+  }
   if (item === "glitch") {
     const key="glitch_last_"+userId;
     const previous=await db.prepare("SELECT value FROM app_state WHERE key=?").bind(key).first();
