@@ -59,9 +59,9 @@ const CATALOG = {
   pills_jar: { emoji: "💊", title: "Банка таблеток", description: "5 использований: каждое сокращает таймер работы на 10 минут. Эффект рулетки не переносится." },
   dice_of_fate: { emoji: "🎲", title: "Кость судьбы", description: "Старое изменение баланса с выигрышем/потерей отключено; предмет сохраняется." },
   crystal_ball: { emoji: "🔮", title: "Хрустальный шар", description: "Случайное предсказание; 20% шанс получить +500🌀." },
-  chaos_potion: { emoji: "🧪", title: "Зелье хаоса", description: "Старые эффекты удачи и промокодов пока не подключены; предмет сохраняется." },
+  chaos_potion: { emoji: "🧪", title: "Зелье хаоса", description: "Случайный эффект удачи, плохой удачи, промокода, работы или ничего." },
   dimentor_food_set: { emoji: "🍽️", title: "Комплект еды Диментора", description: "При использовании выдаёт три случайных блюда по весам из старого items.py." },
-  kfc_wings_box: { emoji: "🍗", title: "Бокс крылышек из КФС", description: "+300🌀 к каждой работе на 30 минут. Старый бонус шанса промокода не переносится." },
+  kfc_wings_box: { emoji: "🍗", title: "Бокс крылышек из КФС", description: "+300🌀 к каждой работе и +50 процентных пунктов к шансу промокода на 30 минут." },
   first_aid_kit: { emoji: "🧰", title: "Аптечка", description: "3 использования. Каждое выдаёт банку таблеток на 5 использований." },
   yellow_light_jar: { emoji: "🫙", title: "Банка с жёлтым светом", description: "4 использования. Каждое сокращает оставшийся таймер работы на 75%." },
   yellow_light_barrel: { emoji: "🛢️", title: "Бочка с жёлтым светом", description: "6 использований. Каждое сокращает оставшийся таймер работы на 75%." },
@@ -325,6 +325,14 @@ async function initializeStoreSchema(db) {
     ["work_flat_until", "INTEGER NOT NULL DEFAULT 0"], ["work_flat_amount", "INTEGER NOT NULL DEFAULT 0"],
     ["work_multiplier_until", "INTEGER NOT NULL DEFAULT 0"], ["work_multiplier", "REAL NOT NULL DEFAULT 1"],
     ["beer_bonus_until", "INTEGER NOT NULL DEFAULT 0"], ["kfc_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["tea_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["coin_bonus_until", "INTEGER NOT NULL DEFAULT 0"], ["coin_bonus_percent", "REAL NOT NULL DEFAULT 0"],
+    ["clover_bonus_until", "INTEGER NOT NULL DEFAULT 0"], ["laptop_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["dimentor_tea_until", "INTEGER NOT NULL DEFAULT 0"], ["pokofon_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["bad_luck_until", "INTEGER NOT NULL DEFAULT 0"], ["bad_luck_percent", "REAL NOT NULL DEFAULT 0"],
+    ["promo_boost_until", "INTEGER NOT NULL DEFAULT 0"], ["heart_luck_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["kfc_promo_until", "INTEGER NOT NULL DEFAULT 0"], ["sandwich_promo_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["rubber_band_until", "INTEGER NOT NULL DEFAULT 0"],
     ["shop_discount_until", "INTEGER NOT NULL DEFAULT 0"], ["shop_discount_pct", "INTEGER NOT NULL DEFAULT 0"],
   ];
   for (const [name, definition] of effectColumns) {
@@ -924,8 +932,9 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   }
   if (item === "kfc_wings_box") {
     if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    await db.prepare("UPDATE users SET kfc_bonus_until=MAX(kfc_bonus_until,?) WHERE telegram_id=?").bind(Math.floor(Date.now()/1000)+30*60,userId).run();
-    return await sendUseResult(env,chatId,fromButton,"🍗 +300🌀 к каждой работе на 30 минут. Старый бонус к шансу промокода не переносится: в текущей версии такого случайного дропа нет.");
+    const until=Math.floor(Date.now()/1000)+30*60;
+    await db.prepare("UPDATE users SET kfc_bonus_until=MAX(kfc_bonus_until,?),kfc_promo_until=MAX(kfc_promo_until,?) WHERE telegram_id=?").bind(until,until,userId).run();
+    return await sendUseResult(env,chatId,fromButton,"🍗 +300🌀 к каждой работе и +50% к шансу промокода на 30 минут.");
   }
   if (item === "pills_jar") {
     const charge=await useItemCharge(db,userId,slot,item,row.uses_left,5);
