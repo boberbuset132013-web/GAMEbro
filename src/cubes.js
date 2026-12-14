@@ -1,4 +1,4 @@
-import { getLegacyLuckBonus } from "./roulette.js";
+import { applyLegacyGameReward, getLegacyLuckBonus } from "./roulette.js";
 export const CUBES_COST = 50;
 const CUBES_COOLDOWN_SECONDS = 60;
 const CUBES_WIN_THRESHOLD = 13;
@@ -79,7 +79,7 @@ export async function handleCubesMessage(message, env) {
   }
 
   const luckEffects = await db.prepare(
-    "SELECT coin_bonus_until,coin_bonus_percent,clover_bonus_until,laptop_bonus_until,dimentor_tea_until,pokofon_until,equipped_item,vip_permanent,vip_until,chef_buff_until,pass_luck_until,pass_luck_percent,heart_luck_until,bad_luck_until,bad_luck_percent,rubber_band_until FROM users WHERE telegram_id=?",
+    "SELECT coin_bonus_until,coin_bonus_percent,clover_bonus_until,laptop_bonus_until,dimentor_tea_until,pokofon_until,equipped_item,vip_permanent,vip_until,chef_buff_until,pass_luck_until,pass_luck_percent,heart_luck_until,bad_luck_until,bad_luck_percent,rubber_band_until,lemonade_bonus_until FROM users WHERE telegram_id=?",
   ).bind(userId).first();
   const luckBonus = getLegacyLuckBonus(luckEffects,now);
   const dice = [];
@@ -98,15 +98,16 @@ export async function handleCubesMessage(message, env) {
 
   const reward = randomInt(CUBES_REWARD_MIN, CUBES_REWARD_MAX);
   const outcome = resolveCubesRoll(dice, reward, luckBonus, Math.random());
+  const payout = outcome.won ? applyLegacyGameReward(outcome.reward,luckEffects,now) : 0;
   if (outcome.won) {
     await db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ?")
-      .bind(outcome.reward, userId).run();
+      .bind(payout, userId).run();
   }
 
   const user = await db.prepare("SELECT balance FROM users WHERE telegram_id = ?").bind(userId).first();
   const diceFaces = dice.map((value) => ["⚀","⚁","⚂","⚃","⚄","⚅"][value - 1]).join(" + ");
   const outcomeText = outcome.won
-    ? "🎉 <b>Победа!</b> Начислено: <b>+" + outcome.reward + "🌀</b>"
+    ? "🎉 <b>Победа!</b> Начислено: <b>+" + payout + "🌀</b>"
     : "В этот раз победы нет. Ставка −" + CUBES_COST + "🌀."; 
   const luckText = outcome.luckTriggered
     ? "\\n🍀 Удача изменила исход броска!"
