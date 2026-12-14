@@ -18,8 +18,12 @@ export function getLegacyLuckBonus(effects = {}, now = Math.floor(Date.now()/100
   if (Number(effects.dimentor_tea_until||0) > now) bonus += 0.05;
   if (Number(effects.pokofon_until||0) > now) bonus += 0.16;
   if (Number(effects.heart_luck_until||0) > now) bonus += 0.06;
+  if (Number(effects.vip_permanent||0) === 1 || Number(effects.vip_until||0) > now) bonus += 0.05;
+  if (effects.equipped_item === "medallion") bonus += 0.18;
+  if (effects.equipped_item === "moon_medallion") bonus += 0.20;
+  if (Number(effects.chef_buff_until||0) > now) bonus += 0.15;
   if (Number(effects.bad_luck_until||0) > now && Number(effects.rubber_band_until||0) <= now) bonus -= Number(effects.bad_luck_percent||0) / 100;
-  return bonus;
+  return Math.max(0,bonus);
 }
 
 export function getRouletteLuckBonus(effects = {}, now = Math.floor(Date.now()/1000)) {
@@ -64,7 +68,7 @@ export async function handleRouletteMessage(message,env) {
     await sendMessage(env.BOT_TOKEN,chatId,"❌ Для рулетки нужно "+ROULETTE_COST+"🌀.");
     return true;
   }
-  const userEffects=await db.prepare("SELECT tea_bonus_until,coin_bonus_until,coin_bonus_percent,clover_bonus_until,laptop_bonus_until,dimentor_tea_until,pokofon_until,heart_luck_until,bad_luck_until,bad_luck_percent,rubber_band_until FROM users WHERE telegram_id=?").bind(userId).first();
+  const userEffects=await db.prepare("SELECT tea_bonus_until,coin_bonus_until,coin_bonus_percent,clover_bonus_until,laptop_bonus_until,dimentor_tea_until,pokofon_until,equipped_item,vip_permanent,vip_until,chef_buff_until,heart_luck_until,bad_luck_until,bad_luck_percent,rubber_band_until FROM users WHERE telegram_id=?").bind(userId).first();
   const effectiveWinChance=Math.max(0,Math.min(1,ROULETTE_WIN_CHANCE+getRouletteLuckBonus(userEffects,now)));
   const outcome=resolveRouletteRoll(Math.random(),randomInt(ROULETTE_WIN_MIN,ROULETTE_WIN_MAX),effectiveWinChance);
   if(outcome.won) await db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?").bind(outcome.reward,userId).run();
