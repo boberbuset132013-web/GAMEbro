@@ -127,3 +127,17 @@ test("daily promo rewards rotate across the catalog and never include perks", ()
   }
   assert.throws(() => selectDailyPromoRewards(() => 1, 5), RangeError);
 });
+
+test("promo redemption rejects every perk even if it is stored in the promo table", async () => {
+  const db = {
+    prepare(sql) {
+      return { bind() { return { async first() {
+        if (sql.includes("SELECT reward_item, expires_at FROM promo_codes")) return { reward_item: "medallion", expires_at: 5000 };
+        throw new Error("Unexpected query: " + sql);
+      } }; } };
+    },
+  };
+  const result = await redeemPromoReward(db, "42", "PERKCODE", 1000);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "invalid_reward");
+});
