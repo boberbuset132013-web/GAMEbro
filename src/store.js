@@ -70,7 +70,20 @@ const CATALOG = {
   t_488: { emoji: "", title: "t_488" },
   glitch: { emoji: "", title: "Г▲ИТ4" },
 };
-const PROMO_ELIGIBLE_ITEMS = new Set(["bear", "coffee", "tea", "chocolate", "lemonade"]);
+const PERK_ITEM_IDS = new Set(["medallion", "lollipop", "soda_hat", "chef_hat", "moon_medallion", "golden_coin"]);
+export const PROMO_REWARD_ITEMS = Object.freeze(Object.keys(CATALOG).filter((itemId) => !PERK_ITEM_IDS.has(itemId)));
+
+export function selectDailyPromoRewards(random = Math.random, count = 5) {
+  if (typeof random !== "function" || !Number.isInteger(count) || count < 0 || count > PROMO_REWARD_ITEMS.length) throw new RangeError("Invalid daily promo reward selection.");
+  const pool = [...PROMO_REWARD_ITEMS];
+  for (let index = pool.length - 1; index > 0; index -= 1) {
+    const value = random();
+    if (!Number.isFinite(value) || value < 0 || value >= 1) throw new RangeError("random must return values in [0,1).");
+    const target = Math.floor(value * (index + 1));
+    [pool[index], pool[target]] = [pool[target], pool[index]];
+  }
+  return pool.slice(0, count);
+}
 const EDIBLE_ITEMS = new Set(["chocolate","lemonade","coffee","tea","milkshake","dimentor_tea","dimentor_burger","dimentor_sandwich","dimentor_lunch","dimentor_coffee","dimentor_chocolate","spaghetti"]);
 
 export const SHOP_RANDOM_BOXES_ENABLED = true;
@@ -965,8 +978,26 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     if(won) await db.prepare("UPDATE users SET balance=balance+500 WHERE telegram_id=?").bind(userId).run();
     return await sendUseResult(env,chatId,fromButton,"🔮 "+predictions[Math.floor(Math.random()*predictions.length)]+(won?"\\n\\n✨ +500🌀":"\\n\\n💨 Шар помутнел."));
   }
-  if (item === "dice_of_fate" || item === "chaos_potion") {
-    return await replyUseError(env,chatId,fromButton,"Эффект этого предмета относился к удалённым игровым системам. Предмет сохранён и не потрачен.");
+  if (item === "dice_of_fate") {
+    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Кость судьбы уже использована.");
+    const roll = Math.floor(Math.random() * 6) + 1;
+    const won = roll >= 4;
+    const amount = won ? 1500 : -300;
+    await db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ?").bind(amount,userId).run();
+    return await sendUseResult(env,chatId,fromButton,"🎲 Выпало "+roll+"! "+(won?"💰 +1 500🌀":"💸 −300🌀")+".");
+  }
+  if (item === "chaos_potion") {
+    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Зелье хаоса уже использовано.");
+    const outcomes = [
+      { kind:"luck", text:"🍀 Прилив удачи: эффект старых режимов сейчас не применяется." },
+      { kind:"bad_luck", text:"💀 Негативная удача старых режимов сейчас не применяется." },
+      { kind:"promo", text:"🎫 Усиление промо-шанса не применяется: случайный дроп промокодов отключён." },
+      { kind:"work", text:"⏱ Работа стала ближе." },
+      { kind:"nothing", text:"😐 Зелье оказалось водой." },
+    ];
+    const outcome=outcomes[Math.floor(Math.random()*outcomes.length)];
+    if(outcome.kind==="work") await reduceWorkCooldown(db,userId,15*60);
+    return await sendUseResult(env,chatId,fromButton,"🧪 "+outcome.text);
   }
   if (item === "bear" || item === "heart" || item === "tea" || item === "coin" || item === "clover") {
     return await replyUseError(env,chatId,fromButton,"Эффект этого предмета относился к удалённым режимам. Предмет сохранён и не потрачен.");
@@ -1355,7 +1386,7 @@ export async function redeemPromoReward(db, userId, code, now = Math.floor(Date.
   }
 
   const itemId = String(promo.reward_item || "");
-  if (!PROMO_ELIGIBLE_ITEMS.has(itemId) || !CATALOG[itemId]) {
+  if (!PROMO_REWARD_ITEMS.includes(itemId) || !CATALOG[itemId] || PERK_ITEM_IDS.has(itemId)) {
     return { ok: false, reason: "invalid_reward", message: "Награда этого промокода временно недоступна." };
   }
 
