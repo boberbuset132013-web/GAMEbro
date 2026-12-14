@@ -10,7 +10,7 @@ import { handleRouletteMessage } from "./roulette.js";
 import { handleFishingMessage, handleFishingCallback, isFishingMessage, getFishingProfileStats, processFishingBites } from "./fishing.js";
 import { handleMinesweeperMessage, handleMinesweeperCallback, isMinesweeperMessage, expireMinesweeperGames } from "./minesweeper.js";
 import { handleMineMessage, handleMineCallback, isMineMessage, processMineDrills } from "./mining.js";
-import { addBattlePassSnowflakes, recordBattlePassActivity, recordBattlePassActivities, sendBattlePassView, handleBattlePassCallback } from "./battlepass.js";
+import { BATTLE_PASS_OPENS_AT, addBattlePassSnowflakes, recordBattlePassActivity, recordBattlePassActivities, sendBattlePassView, handleBattlePassCallback } from "./battlepass.js";
 
 const BOT_VERSION = "1.0.1";
 const BOT_DESCRIPTION = "❄🎄GAMEbro — бот для веселья в чатах!🎄❄\n\n☕ Версия: 1.0.1\n\n📢 Официальный канал: https://t.me/GAMEbro_news";
@@ -121,6 +121,7 @@ export default {
       try {
         await ensureSchema(env.shop_db);
         await maybeGenerateDailyPromos(env);
+        await maybeAnnounceBattlePassOpen(env);
       } catch (error) {
         console.error("Daily promo scheduler failed:", error?.message || "Unknown error");
       }
@@ -2557,6 +2558,26 @@ async function sendOrEditMessage(token,chatId,messageId,text,extra={}) {
     throw new Error("Telegram editMessageText failed: "+(result?.description||response.status));
   }
   return result.result;
+}
+
+async function maybeAnnounceBattlePassOpen(env) {
+  if (Date.now() < BATTLE_PASS_OPENS_AT) return;
+  const claim = await env.shop_db.prepare(
+    "INSERT OR IGNORE INTO app_state (key, value) VALUES ('battle_pass_open_announcement', 'sending')",
+  ).run();
+  if (!Number(claim.meta?.changes || 0)) return;
+  try {
+    const result = await broadcastToKnownChats(
+      env,
+      "🎄 Зимний боевой пропуск GAMEbro открыт!\n\nОткрывай 30 ячеек за снежинки. За каждую работу начисляется +50❄.\nКоманда: батл пасс",
+    );
+    await env.shop_db.prepare(
+      "UPDATE app_state SET value = ? WHERE key = 'battle_pass_open_announcement'",
+    ).bind("sent:" + result.sent + ":failed:" + result.failed).run();
+  } catch (error) {
+    await env.shop_db.prepare("DELETE FROM app_state WHERE key = 'battle_pass_open_announcement'").run();
+    throw error;
+  }
 }
 
 async function broadcastToKnownChats(env, text) {
