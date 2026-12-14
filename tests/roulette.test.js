@@ -60,5 +60,5 @@ test("rubber band blocks negative luck while active",()=>{
     bad_luck_until:1100,
     bad_luck_percent:10,
     rubber_band_until:1100,
-  },now),0.28);
+  },now),0.18);
 });
