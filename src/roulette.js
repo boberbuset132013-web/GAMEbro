@@ -10,6 +10,18 @@ export function isRouletteMessage(text) {
   return ["рулетка","рулет","roulette","/roulette"].includes(value);
 }
 
+export function getRouletteLuckBonus(effects = {}, now = Math.floor(Date.now()/1000)) {
+  let bonus = 0;
+  if (Number(effects.tea_bonus_until||0) > now) bonus += 0.10;
+  if (Number(effects.coin_bonus_until||0) > now) bonus += Number(effects.coin_bonus_percent||0) / 100;
+  if (Number(effects.clover_bonus_until||0) > now) bonus += 0.20;
+  if (Number(effects.laptop_bonus_until||0) > now) bonus += 0.05;
+  if (Number(effects.dimentor_tea_until||0) > now) bonus += 0.05;
+  if (Number(effects.pokofon_until||0) > now) bonus += 0.16;
+  if (Number(effects.bad_luck_until||0) > now) bonus -= Number(effects.bad_luck_percent||0) / 100;
+  return bonus;
+}
+
 export function resolveRouletteRoll(randomValue,reward,winChance=ROULETTE_WIN_CHANCE) {
   if(typeof randomValue!=="number"||randomValue<0||randomValue>=1) throw new RangeError("randomValue must be in [0,1).");
   if(typeof winChance!=="number"||winChance<0||winChance>1) throw new RangeError("winChance must be in [0,1].");
@@ -48,9 +60,8 @@ export async function handleRouletteMessage(message,env) {
     await sendMessage(env.BOT_TOKEN,chatId,"❌ Для рулетки нужно "+ROULETTE_COST+"🌀.");
     return true;
   }
-  const userEffects=await db.prepare("SELECT tea_bonus_until FROM users WHERE telegram_id=?").bind(userId).first();
-  const teaBonus=Number(userEffects?.tea_bonus_until||0)>now?0.10:0;
-  const effectiveWinChance=Math.min(0.95,ROULETTE_WIN_CHANCE+teaBonus);
+  const userEffects=await db.prepare("SELECT tea_bonus_until,coin_bonus_until,coin_bonus_percent,clover_bonus_until,laptop_bonus_until,dimentor_tea_until,pokofon_until,bad_luck_until,bad_luck_percent FROM users WHERE telegram_id=?").bind(userId).first();
+  const effectiveWinChance=Math.max(0,Math.min(1,ROULETTE_WIN_CHANCE+getRouletteLuckBonus(userEffects,now)));
   const outcome=resolveRouletteRoll(Math.random(),randomInt(ROULETTE_WIN_MIN,ROULETTE_WIN_MAX),effectiveWinChance);
   if(outcome.won) await db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?").bind(outcome.reward,userId).run();
   const blockedUntil=now+outcome.cooldown;
