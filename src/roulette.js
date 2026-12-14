@@ -18,6 +18,7 @@ export function getRouletteLuckBonus(effects = {}, now = Math.floor(Date.now()/1
   if (Number(effects.laptop_bonus_until||0) > now) bonus += 0.05;
   if (Number(effects.dimentor_tea_until||0) > now) bonus += 0.05;
   if (Number(effects.pokofon_until||0) > now) bonus += 0.16;
+  if (Number(effects.heart_luck_until||0) > now) bonus += 0.06;
   if (Number(effects.bad_luck_until||0) > now) bonus -= Number(effects.bad_luck_percent||0) / 100;
   return bonus;
 }
@@ -60,7 +61,7 @@ export async function handleRouletteMessage(message,env) {
     await sendMessage(env.BOT_TOKEN,chatId,"❌ Для рулетки нужно "+ROULETTE_COST+"🌀.");
     return true;
   }
-  const userEffects=await db.prepare("SELECT tea_bonus_until,coin_bonus_until,coin_bonus_percent,clover_bonus_until,laptop_bonus_until,dimentor_tea_until,pokofon_until,bad_luck_until,bad_luck_percent FROM users WHERE telegram_id=?").bind(userId).first();
+  const userEffects=await db.prepare("SELECT tea_bonus_until,coin_bonus_until,coin_bonus_percent,clover_bonus_until,laptop_bonus_until,dimentor_tea_until,pokofon_until,heart_luck_until,bad_luck_until,bad_luck_percent FROM users WHERE telegram_id=?").bind(userId).first();
   const effectiveWinChance=Math.max(0,Math.min(1,ROULETTE_WIN_CHANCE+getRouletteLuckBonus(userEffects,now)));
   const outcome=resolveRouletteRoll(Math.random(),randomInt(ROULETTE_WIN_MIN,ROULETTE_WIN_MAX),effectiveWinChance);
   if(outcome.won) await db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?").bind(outcome.reward,userId).run();
