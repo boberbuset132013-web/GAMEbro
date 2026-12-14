@@ -1027,6 +1027,11 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     await setFlatWorkBonus(db,userId,200,20*60);
     return await sendUseResult(env,chatId,fromButton,"👓 +200🌀 к каждой работе на 20 минут.");
   }
+  if (item === "tea") {
+    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Чай уже использован.");
+    await db.prepare("UPDATE users SET tea_bonus_until = MAX(tea_bonus_until, ?) WHERE telegram_id = ?").bind(now + 15*60,userId).run();
+    return await sendUseResult(env,chatId,fromButton,"🍵 +10 процентных пунктов к шансу победы в рулетке на 15 минут.");
+  }
   if (item === "coffee") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     await reduceWorkCooldown(db,userId,5*60);
