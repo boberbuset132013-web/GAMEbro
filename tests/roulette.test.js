@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ROULETTE_COST, ROULETTE_WIN_CHANCE, ROULETTE_WIN_COOLDOWN_SECONDS,
-  ROULETTE_LOSS_COOLDOWN_SECONDS, getLegacyLuckBonus, getRouletteLuckBonus, isRouletteMessage, resolveRouletteRoll,
+  ROULETTE_LOSS_COOLDOWN_SECONDS, applyLegacyGameReward, getLegacyLuckBonus, getRouletteLuckBonus, isRouletteMessage, resolveRouletteRoll,
 } from "../src/roulette.js";
 
 test("roulette command aliases are recognized",()=>{
@@ -66,4 +66,18 @@ test("rubber band blocks negative luck while active",()=>{
 test("battle pass luck also affects games while its timer is active",()=>{
   assert.equal(getLegacyLuckBonus({pass_luck_until:1100,pass_luck_percent:50},1000),0.5);
   assert.equal(getLegacyLuckBonus({pass_luck_until:999,pass_luck_percent:50},1000),0);
+});
+
+test("legacy item effects modify game payouts",()=>{
+  assert.equal(applyLegacyGameReward(500,{},1000),500);
+  assert.equal(applyLegacyGameReward(500,{
+    lemonade_bonus_until:1100,
+    equipped_item:"lollipop",
+    coin_bonus_until:1100,
+    coin_bonus_percent:18,
+  },1000),855);
+  assert.equal(applyLegacyGameReward(500,{
+    coin_bonus_until:1100,
+    coin_bonus_percent:-3,
+  },1000),485);
 });
