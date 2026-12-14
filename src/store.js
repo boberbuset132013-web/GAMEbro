@@ -1009,7 +1009,16 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,"🧪 "+outcome.text);
   }
   if (item === "bear" || item === "heart") {
-    return await replyUseError(env,chatId,fromButton,"Этот предмет возрождает после смерти в старой рулетке. В текущей рулетке механики смерти нет, поэтому предмет сохранён.");
+    await db.prepare("CREATE TABLE IF NOT EXISTS roulette_sessions (telegram_id TEXT PRIMARY KEY, blocked_until INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '')").run();
+    const revived = await db.batch([
+      db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=? AND EXISTS (SELECT 1 FROM roulette_sessions WHERE telegram_id=? AND last_result='loss')").bind(userId,slot,item,userId),
+      db.prepare("UPDATE roulette_sessions SET blocked_until=?,last_result='revived' WHERE telegram_id=? AND last_result='loss' AND changes()>0").bind(now,userId),
+    ]);
+    if(!Number(revived[0]?.meta?.changes||0)||!Number(revived[1]?.meta?.changes||0))
+      return await replyUseError(env,chatId,fromButton,"Ты не проигрывал последнюю рулетку. Предмет сохранён.");
+    await recordBattlePassActivity(db,userId,"use_item");
+    if(item==="heart") await db.prepare("UPDATE users SET heart_luck_until=MAX(heart_luck_until,?) WHERE telegram_id=?").bind(now+15*60,userId).run();
+    return await sendUseResult(env,chatId,fromButton,item==="bear"?"🧸 Медведь вернул тебя в игру и снял блокировку рулетки.":"❤️ Сердце вернуло тебя в игру и дало +6% удачи на 15 минут.");
   }
 
   if (["beer","pills_jar","dice_of_fate","crystal_ball","chaos_potion","small_gift_box","big_gift_box","mystery_box","iron_box","drinks_box"].includes(item)) {
@@ -1248,7 +1257,7 @@ async function getStoreUser(db, userId) {
     "SELECT telegram_id, balance, gold, gold_bits, equipped_item, vip_permanent, vip_until, " +
     "blue_check, backpack_until, rubber_band_until, chef_buff_until, work_bonus_until, work_bonus_amount, " +
     "work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until, shop_discount_until, shop_discount_pct, " +
-    "pass_bag_until, pass_bag_start_slot, pass_bag_end_slot, pass_next_work_bonus, pass_next_work_multiplier, pass_luck_until, pass_luck_percent, coin_bonus_until, coin_bonus_percent, clover_bonus_until, laptop_bonus_until, dimentor_tea_until, pokofon_until, bad_luck_until, bad_luck_percent, promo_boost_until FROM users WHERE telegram_id = ?",
+    "pass_bag_until, pass_bag_start_slot, pass_bag_end_slot, pass_next_work_bonus, pass_next_work_multiplier, pass_luck_until, pass_luck_percent, coin_bonus_until, coin_bonus_percent, clover_bonus_until, laptop_bonus_until, dimentor_tea_until, pokofon_until, bad_luck_until, bad_luck_percent, promo_boost_until, heart_luck_until FROM users WHERE telegram_id = ?",
   ).bind(userId).first();
   if (!user) throw new Error("Player profile does not exist.");
   return user;
