@@ -51,3 +51,14 @@ test("legacy item luck effects stack and expire independently",()=>{
     clover_bonus_until:999,
   },now),0);
 });
+
+test("rubber band blocks negative luck while active",()=>{
+  const now=1000;
+  assert.equal(getRouletteLuckBonus({
+    coin_bonus_until:1100,
+    coin_bonus_percent:18,
+    bad_luck_until:1100,
+    bad_luck_percent:10,
+    rubber_band_until:1100,
+  },now),0.28);
+});
