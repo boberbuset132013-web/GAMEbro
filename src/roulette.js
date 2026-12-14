@@ -10,6 +10,13 @@ export function isRouletteMessage(text) {
   return ["рулетка","рулет","roulette","/roulette"].includes(value);
 }
 
+export function getRouletteLossCooldown(baseCooldown, effects = {}, now = Math.floor(Date.now()/1000)) {
+  let cooldown = Math.max(0,Number(baseCooldown)||0);
+  if (effects.equipped_item === "soda_hat") cooldown = Math.floor(cooldown/2);
+  if (effects.equipped_item === "moon_medallion") cooldown = Math.max(60,cooldown-5*60);
+  if (Number(effects.rubber_band_until||0) > now) cooldown = 2*60;
+  return cooldown;
+}
 export function applyLegacyGameReward(baseReward, effects = {}, now = Math.floor(Date.now()/1000)) {
   let reward = Number(baseReward)||0;
   if (Number(effects.lemonade_bonus_until||0) > now) reward += 15;
@@ -82,7 +89,7 @@ export async function handleRouletteMessage(message,env) {
   const payout=outcome.won?applyLegacyGameReward(outcome.reward,userEffects,now):0;
   if(outcome.won) await db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?").bind(payout,userId).run();
   const rubberBandActive=Number(userEffects?.rubber_band_until||0)>now;
-  const cooldown=!outcome.won&&rubberBandActive?120:outcome.cooldown;
+  const cooldown=outcome.won?outcome.cooldown:getRouletteLossCooldown(outcome.cooldown,userEffects,now);
   const blockedUntil=now+cooldown;
   await db.prepare("UPDATE roulette_sessions SET blocked_until=?,last_played_at=?,last_result=? WHERE telegram_id=?")
     .bind(blockedUntil,now,outcome.won?"win":"loss",userId).run();
