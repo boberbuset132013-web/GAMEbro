@@ -610,6 +610,7 @@ async function initializeSchema(db) {
     ["heart_luck_until", "INTEGER NOT NULL DEFAULT 0"],
     ["kfc_promo_until", "INTEGER NOT NULL DEFAULT 0"],
     ["sandwich_promo_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["lemonade_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
   ];
 
   for (const [name, definition] of additions) {
