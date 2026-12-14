@@ -92,7 +92,7 @@ const COMMANDS = [
   "сапёр", "сапер", "mines", "minesweeper", "шахта", "в шахту", "моя шахта", "mine", "mining",
   "передать очки", "ачивки", "ачивка", "достижения", "мои ачивки", "мои достижения",
   "создатели", "создатель", "creators", "магазин", "инвентарь", "снять перк", "промокод", "промокоды дня",
-  "батл пасс", "боевой пропуск", "battlepass",
+  "батл пасс", "боевой пропуск", "battlepass", "оповещение",
   "дуэль", "дуэль на мечах", "дуэль стата", "дуэль статистика", "топ дуэлей", "дуэли",
   "настройка бота", "настройки бота", "настройка ии", "настройки ии", "стереть память",
   "включить ии", "выключить ии", "ai_settings", "ai_on", "ai_off",
@@ -640,6 +640,24 @@ async function initializeSchema(db) {
       "PRIMARY KEY (chat_id, telegram_id))",
   ).run();
   await db.prepare(
+    "CREATE TABLE IF NOT EXISTS known_chats (" +
+      "chat_id TEXT PRIMARY KEY, chat_type TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', " +
+      "active INTEGER NOT NULL DEFAULT 1, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL)",
+  ).run();
+  const knownNow = Math.floor(Date.now() / 1000);
+  await db.prepare(
+    "INSERT OR IGNORE INTO known_chats (chat_id, chat_type, title, first_seen_at, last_seen_at) " +
+    "SELECT telegram_id, 'private', display_name, ?, ? FROM users",
+  ).bind(knownNow, knownNow).run();
+  await db.prepare(
+    "INSERT OR IGNORE INTO known_chats (chat_id, chat_type, title, first_seen_at, last_seen_at) " +
+    "SELECT DISTINCT chat_id, 'group', '', ?, ? FROM group_user_links",
+  ).bind(knownNow, knownNow).run();
+  await db.prepare(
+    "INSERT OR IGNORE INTO known_chats (chat_id, chat_type, title, first_seen_at, last_seen_at) " +
+    "SELECT chat_id, 'group', '', ?, ? FROM chat_ai_settings",
+  ).bind(knownNow, knownNow).run();
+  await db.prepare(
     "CREATE TABLE IF NOT EXISTS chat_ai_settings (" +
       "chat_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, " +
       "model_id TEXT NOT NULL DEFAULT '" + DEFAULT_CHAT_AI_MODEL + "', " +
@@ -713,6 +731,7 @@ async function handleUpdate(update, env) {
   const transferUsername = parts[3]?.startsWith("@") ? parts[3].slice(1) : null;
   const transferMatch = transferAmount ? [rawText, String(transferAmount), transferUsername] : null;
   const command = startCommand ? "start" : normalizeCommand(rawText);
+  const broadcastMatch = rawText.match(/^(?:\\/)?оповещение(?:@\\w+)?(?:\\s+([\\s\\S]+))?$/i);
   const startPayload = startCommand
     ? (rawText.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]+))?/i)?.[1] || "")
     : "";
@@ -743,12 +762,46 @@ async function handleUpdate(update, env) {
   // The user must explicitly address GAMEbro in the message in that case.
   if (["group", "supergroup"].includes(message.chat.type) &&
       repliedToMessage && !repliedToGamebro && !explicitAIAddress) return;
-  if (!COMMANDS.includes(command) && !descriptionCommand && !transferPrefix &&
+  if (!COMMANDS.includes(command) && !broadcastMatch && !descriptionCommand && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !isMineMessage(rawText) && !promoInputCandidate &&
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed) return;
   await ensureSchema(env.shop_db);
+  const knownChatNow = Math.floor(Date.now() / 1000);
+  const knownChatTitle = String(message.chat.title || message.from.username || message.from.first_name || "").slice(0, 255);
+  await env.shop_db.prepare(
+    "INSERT INTO known_chats (chat_id, chat_type, title, active, first_seen_at, last_seen_at) VALUES (?, ?, ?, 1, ?, ?) " +
+    "ON CONFLICT(chat_id) DO UPDATE SET chat_type = excluded.chat_type, title = excluded.title, active = 1, last_seen_at = excluded.last_seen_at",
+  ).bind(String(message.chat.id), String(message.chat.type || "private"), knownChatTitle, knownChatNow, knownChatNow).run();
   const actionMessage = rawText.startsWith("/") ? { ...message, text: command } : message;
   await ensureUser(env.shop_db, message.from);
+
+  if (broadcastMatch) {
+    if (message.chat.type !== "private") {
+      await sendMessage(env.BOT_TOKEN, message.chat.id, "Команду оповещения можно запускать только в личном чате с ботом.");
+      return;
+    }
+    const configuredCreatorId = String(env.CREATOR_ID || "").trim();
+    const creatorById = configuredCreatorId && String(message.from.id) === configuredCreatorId;
+    const creatorByUsername = String(message.from.username || "").toLowerCase() === CREATOR_USERNAME.toLowerCase();
+    if (!creatorById && !creatorByUsername) {
+      await sendMessage(env.BOT_TOKEN, message.chat.id, "⛔ Команда доступна только создателю бота.");
+      return;
+    }
+    const broadcastText = String(broadcastMatch[1] || message.reply_to_message?.text || message.reply_to_message?.caption || "").trim();
+    if (!broadcastText) {
+      await sendMessage(env.BOT_TOKEN, message.chat.id,
+        "Использование: <code>оповещение текст сообщения</code>\nИли ответь на нужное сообщение командой <code>оповещение</code>.");
+      return;
+    }
+    if (broadcastText.length > 4096) {
+      await sendMessage(env.BOT_TOKEN, message.chat.id, "Сообщение слишком длинное. Максимум — 4096 символов.");
+      return;
+    }
+    const result = await broadcastToKnownChats(env, broadcastText);
+    await sendMessage(env.BOT_TOKEN, message.chat.id,
+      "📢 Оповещение завершено.\n✅ Доставлено: <b>" + result.sent + "</b>\n⚠️ Не доставлено: <b>" + result.failed + "</b>\nВсего чатов: <b>" + result.total + "</b>.");
+    return;
+  }
 
   if (command === "стереть память") {
     const deleted = await clearChatAIMemory(env.shop_db, message.from.id);
@@ -897,7 +950,7 @@ export function normalizeCommand(raw) {
     cubes: "кубы", fish: "рыбалка", mines: "сапёр", minesweeper: "сапёр", mine: "шахта", mining: "шахта",
     shop: "магазин", inventory: "инвентарь", top: "топ",
     achievements: "ачивки", creators: "создатели", roulette: "рулетка", duel: "дуэль",
-    battlepass: "батл пасс", "battle pass": "батл пасс", "боевой пропуск": "батл пасс",
+    battlepass: "батл пасс", "battle pass": "батл пасс", "боевой пропуск": "батл пасс", broadcast: "оповещение",
   };
   return aliases[command] || command;
 }
@@ -2504,6 +2557,43 @@ async function sendOrEditMessage(token,chatId,messageId,text,extra={}) {
     throw new Error("Telegram editMessageText failed: "+(result?.description||response.status));
   }
   return result.result;
+}
+
+async function broadcastToKnownChats(env, text) {
+  const result = await env.shop_db.prepare(
+    "SELECT chat_id FROM known_chats WHERE active = 1 ORDER BY chat_id",
+  ).all();
+  const chats = result.results || [];
+  let sent = 0;
+  let failed = 0;
+  for (let offset = 0; offset < chats.length; offset += 20) {
+    const batch = chats.slice(offset, offset + 20);
+    const outcomes = await Promise.all(batch.map(async (row) => {
+      const chatId = String(row.chat_id);
+      try {
+        const response = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/sendMessage", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+        });
+        let payload;
+        try { payload = await response.json(); } catch { payload = null; }
+        if (!response.ok || payload?.ok !== true) {
+          const description = String(payload?.description || "");
+          if (/blocked|chat not found|kicked|deactivated|not enough rights/i.test(description)) {
+            await env.shop_db.prepare("UPDATE known_chats SET active = 0 WHERE chat_id = ?").bind(chatId).run();
+          }
+          return false;
+        }
+        return true;
+      } catch (error) {
+        console.error("Broadcast failed for chat", chatId, error?.message || "Unknown error");
+        return false;
+      }
+    }));
+    for (const ok of outcomes) if (ok) sent += 1; else failed += 1;
+  }
+  return { sent, failed, total: chats.length };
 }
 
 async function sendMessage(token, chatId, text, extra = {}) {
