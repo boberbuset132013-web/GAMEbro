@@ -114,7 +114,7 @@ export async function handleCubesMessage(message, env) {
   await sendMessage(env.BOT_TOKEN, message.chat.id,
     "🎲 <b>КУБЫ GAMEbro</b>\n💸 Стоимость броска: −" + CUBES_COST + "🌀\n━━━━━━━━━━━━━━━━\n" +
     diceFaces + " = <b>" + outcome.total + "</b>\n\n" +
-    outcomeText + "\n" +
+    outcomeText + luckText + "\n" +
     "💰 Баланс: <b>" + formatNumber(user?.balance || 0) + "🌀</b>\n" +
     "🏆 Для победы нужно набрать 13 или больше.\n" +
     "⏳ Следующий бросок через 60 секунд.");
