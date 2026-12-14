@@ -1113,7 +1113,7 @@ async function handleWork(message, user, env) {
       bonusExplanation + "\n" +
       (battlePassSnowflakesAdded ? "❄ Боевой пропуск: +50 снежинок\n" : "") +
             "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>" +
-      (workPromoCode ? "\\n🎫 Промокод за работу: <code>" + workPromoCode + "</code>\\n⏳ Действует 24 часа. Активировать можешь только ты." : ""),
+      (workPromoCode ? "\n🎫 Промокод за работу: <code>" + workPromoCode + "</code>\n⏳ Действует 24 часа. Активировать можешь только ты." : ""),
   );
 
   await recordBattlePassActivities(db,user.id,[{event:"work",amount:1},{event:"work_points",amount:totalReward}]);
