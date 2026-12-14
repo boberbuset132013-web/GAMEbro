@@ -1,3 +1,4 @@
+import { applyLegacyGameReward, getLegacyLuckBonus } from "./roulette.js";
 export const CUBES_COST = 50;
 const CUBES_COOLDOWN_SECONDS = 60;
 const CUBES_WIN_THRESHOLD = 13;
@@ -9,17 +10,37 @@ export function isCubesMessage(text) {
   return ["кубы", "кубики", "cubes", "/cubes"].includes(value);
 }
 
-export function resolveCubesRoll(dice, reward = 0) {
+const CUBES_BASE_WIN_CHANCE = 56 / 216;
+
+export function resolveCubesRoll(dice, reward = 0, luckBonus = 0, luckRoll = 0.9999999999999999) {
   if (!Array.isArray(dice) || dice.length !== 3 ||
       dice.some((value) => !Number.isInteger(value) || value < 1 || value > 6)) {
     throw new TypeError("Three dice values from 1 to 6 are required.");
   }
+  if (typeof luckBonus !== "number" || !Number.isFinite(luckBonus) || luckBonus < -1 || luckBonus > 1) {
+    throw new RangeError("luckBonus must be between -1 and 1.");
+  }
+  if (typeof luckRoll !== "number" || luckRoll < 0 || luckRoll >= 1) {
+    throw new RangeError("luckRoll must be in [0,1).");
+  }
   const total = dice.reduce((sum, value) => sum + value, 0);
-  const won = total >= CUBES_WIN_THRESHOLD;
+  const naturalWin = total >= CUBES_WIN_THRESHOLD;
+  let won = naturalWin;
+  let luckTriggered = false;
+  let luckBlocked = false;
+  if (!naturalWin && luckBonus > 0) {
+    const procChance = Math.min(1, luckBonus / (1 - CUBES_BASE_WIN_CHANCE));
+    luckTriggered = luckRoll < procChance;
+    won = luckTriggered;
+  } else if (naturalWin && luckBonus < 0) {
+    const cancelChance = Math.min(1, -luckBonus / CUBES_BASE_WIN_CHANCE);
+    luckBlocked = luckRoll < cancelChance;
+    won = !luckBlocked;
+  }
   if (won && (!Number.isInteger(reward) || reward < CUBES_REWARD_MIN || reward > CUBES_REWARD_MAX)) {
     throw new RangeError("Winning reward must be between 200 and 300.");
   }
-  return { dice: [...dice], total, won, reward: won ? reward : 0 };
+  return { dice: [...dice], total, naturalWin, luckTriggered, luckBlocked, won, reward: won ? reward : 0 };
 }
 
 export async function handleCubesMessage(message, env) {
@@ -57,6 +78,10 @@ export async function handleCubesMessage(message, env) {
     return true;
   }
 
+  const luckEffects = await db.prepare(
+    "SELECT coin_bonus_until,coin_bonus_percent,clover_bonus_until,laptop_bonus_until,dimentor_tea_until,pokofon_until,equipped_item,vip_permanent,vip_until,chef_buff_until,pass_luck_until,pass_luck_percent,heart_luck_until,bad_luck_until,bad_luck_percent,rubber_band_until,lemonade_bonus_until FROM users WHERE telegram_id=?",
+  ).bind(userId).first();
+  const luckBonus = getLegacyLuckBonus(luckEffects,now);
   const dice = [];
   try {
     for (let index = 0; index < 3; index += 1) {
@@ -72,21 +97,25 @@ export async function handleCubesMessage(message, env) {
   }
 
   const reward = randomInt(CUBES_REWARD_MIN, CUBES_REWARD_MAX);
-  const outcome = resolveCubesRoll(dice, reward);
+  const outcome = resolveCubesRoll(dice, reward, luckBonus, Math.random());
+  const payout = outcome.won ? applyLegacyGameReward(outcome.reward,luckEffects,now) : 0;
   if (outcome.won) {
     await db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ?")
-      .bind(outcome.reward, userId).run();
+      .bind(payout, userId).run();
   }
 
   const user = await db.prepare("SELECT balance FROM users WHERE telegram_id = ?").bind(userId).first();
   const diceFaces = dice.map((value) => ["⚀","⚁","⚂","⚃","⚄","⚅"][value - 1]).join(" + ");
   const outcomeText = outcome.won
-    ? "🎉 <b>Победа!</b> Начислено: <b>+" + outcome.reward + "🌀</b>"
-    : "В этот раз победы нет. Ставка −" + CUBES_COST + "🌀.";
+    ? "🎉 <b>Победа!</b> Начислено: <b>+" + payout + "🌀</b>"
+    : "В этот раз победы нет. Ставка −" + CUBES_COST + "🌀."; 
+  const luckText = outcome.luckTriggered
+    ? "\n🍀 Удача изменила исход броска!"
+    : outcome.luckBlocked ? "\n💀 Негативная удача помешала победе." : "";
   await sendMessage(env.BOT_TOKEN, message.chat.id,
     "🎲 <b>КУБЫ GAMEbro</b>\n💸 Стоимость броска: −" + CUBES_COST + "🌀\n━━━━━━━━━━━━━━━━\n" +
     diceFaces + " = <b>" + outcome.total + "</b>\n\n" +
-    outcomeText + "\n" +
+    outcomeText + luckText + "\n" +
     "💰 Баланс: <b>" + formatNumber(user?.balance || 0) + "🌀</b>\n" +
     "🏆 Для победы нужно набрать 13 или больше.\n" +
     "⏳ Следующий бросок через 60 секунд.");

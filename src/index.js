@@ -1,5 +1,5 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
-import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward } from "./store.js";
+import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward, selectDailyPromoRewards, PROMO_REWARD_ITEMS, calculateWorkPromoChance } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
 import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState, sanitizeAIResponse, isReplyToBotMessage } from "./ai.js";
@@ -36,7 +36,6 @@ const WORK_REWARD_MAX = 300;
 const PROMO_SESSION_SECONDS = 5 * 60;
 const DAILY_PROMO_HOUR = 9;
 const schemaInitialization = new WeakMap();
-const DAILY_PROMO_REWARDS = ["bear", "coffee", "tea", "chocolate", "lemonade"];
 const GROUP_START_ACTIONS = Object.freeze({
   menu: { command: "меню", purpose: "открыть главное меню" },
   work: { command: "работать", purpose: "получить игровые очки" },
@@ -599,6 +598,20 @@ async function initializeSchema(db) {
     ["work_multiplier", "REAL NOT NULL DEFAULT 1"],
     ["beer_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
     ["kfc_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["tea_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["coin_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["coin_bonus_percent", "REAL NOT NULL DEFAULT 0"],
+    ["clover_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["laptop_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["dimentor_tea_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["pokofon_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["bad_luck_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["bad_luck_percent", "REAL NOT NULL DEFAULT 0"],
+    ["promo_boost_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["heart_luck_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["kfc_promo_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["sandwich_promo_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["lemonade_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
   ];
 
   for (const [name, definition] of additions) {
@@ -618,9 +631,13 @@ async function initializeSchema(db) {
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS promo_codes (" +
       "code TEXT PRIMARY KEY, reward_item TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, " +
-      "expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL" +
+      "expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, owner_user_id TEXT" +
     ")",
   ).run();
+  const promoColumns = await db.prepare("PRAGMA table_info(promo_codes)").all();
+  if (!(promoColumns.results || []).some((column) => column.name === "owner_user_id")) {
+    await db.prepare("ALTER TABLE promo_codes ADD COLUMN owner_user_id TEXT").run();
+  }
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS promo_redemptions (" +
       "code TEXT NOT NULL, telegram_id TEXT NOT NULL, redeemed_at INTEGER NOT NULL, " +
@@ -970,7 +987,7 @@ async function handleWork(message, user, env) {
   const db = env.shop_db;
   const now = Date.now();
   const player = await db.prepare(
-    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until, pass_next_work_bonus, pass_next_work_multiplier FROM users WHERE telegram_id = ?",
+    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until, kfc_promo_until, sandwich_promo_until, promo_boost_until, pass_next_work_bonus, pass_next_work_multiplier FROM users WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
   const storedPerk = String(player?.equipped_item || "");
   let equippedPerk = "";
@@ -1040,6 +1057,18 @@ async function handleWork(message, user, env) {
   );
   const multipliedSubtotal = Math.trunc(subtotal * workMultiplier);
   const chefBuffActive = Number(player?.chef_buff_until || 0) > nowSeconds;
+  const promoChance = calculateWorkPromoChance(player || {},equippedPerk,nowSeconds);
+  let workPromoCode = "";
+  if (Math.random() < promoChance) {
+    const rewardItem = PROMO_REWARD_ITEMS[randomInt(0,PROMO_REWARD_ITEMS.length-1)];
+    for (let attempt=0; attempt<5 && !workPromoCode; attempt+=1) {
+      const candidate = randomPromoCode(10);
+      const inserted = await db.prepare(
+        "INSERT OR IGNORE INTO promo_codes (code,reward_item,position,expires_at,created_at,owner_user_id) VALUES (?,?,0,?,?,?)",
+      ).bind(candidate,rewardItem,nowSeconds+24*60*60,nowSeconds,String(user.id)).run();
+      if (Number(inserted.meta?.changes || 0)>0) workPromoCode=candidate;
+    }
+  }
   const chefBuffBonus = chefBuffActive ? Math.round(multipliedSubtotal * 0.15) : 0;
   // The work action itself pays 100–300 points. Perks and active boosts
   // are additional bonuses and must never be clipped by the base reward range.
@@ -1077,7 +1106,8 @@ async function handleWork(message, user, env) {
       (bonusTotal > 0 ? "💰 Итого с бонусами: <b>" + formatNumber(totalReward) + "🌀</b>\n" : "") +
       bonusExplanation + "\n" +
       (battlePassSnowflakesAdded ? "❄ Боевой пропуск: +50 снежинок\n" : "") +
-      "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>",
+            "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>" +
+      (workPromoCode ? "\n🎫 Промокод за работу: <code>" + workPromoCode + "</code>\n⏳ Действует 24 часа. Активировать можешь только ты." : ""),
   );
 
   await recordBattlePassActivities(db,user.id,[{event:"work",amount:1},{event:"work_points",amount:totalReward}]);
@@ -1269,8 +1299,9 @@ async function maybeGenerateDailyPromos(env) {
   await db.prepare("DELETE FROM promo_codes WHERE expires_at <= ?").bind(now).run();
 
   const dailyCodes = [];
-  for (let index = 0; index < DAILY_PROMO_REWARDS.length; index += 1) {
-    const reward = DAILY_PROMO_REWARDS[index];
+  const rewards = selectDailyPromoRewards();
+  for (let index = 0; index < rewards.length; index += 1) {
+    const reward = rewards[index];
     const code = randomPromoCode(12);
     await db.prepare(
       "INSERT OR REPLACE INTO promo_codes (code, reward_item, position, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",

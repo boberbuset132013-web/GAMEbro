@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SHOP_RANDOM_BOXES_ENABLED, buildShopBoxesText, isStoreMessage, redeemPromoReward, resolveBoxRewards, resolveDimentorFoodSet, resolveGiftReward } from "../src/store.js";
+import { SHOP_RANDOM_BOXES_ENABLED, PROMO_REWARD_ITEMS, calculateWorkPromoChance, buildShopBoxesText, isStoreMessage, redeemPromoReward, resolveBoxRewards, resolveDimentorFoodSet, resolveGiftReward, selectDailyPromoRewards } from "../src/store.js";
 
 test("the shop exposes fixed-price products only", () => {
   assert.equal(SHOP_RANDOM_BOXES_ENABLED, true);
@@ -75,7 +75,7 @@ test("daily promo codes redeem even when the sent code contains lowercase letter
           statements.push({ sql, args });
           return {
             async first() {
-              if (sql.includes("SELECT reward_item, expires_at FROM promo_codes")) {
+              if (sql.includes("SELECT reward_item, expires_at, owner_user_id FROM promo_codes")) {
                 assert.match(sql, /UPPER\(code\) = \?/);
                 assert.equal(args[0], expectedCode);
                 return { reward_item: "bear", expires_at: 5000 };
@@ -115,4 +115,58 @@ test("daily promo codes redeem even when the sent code contains lowercase letter
   assert.equal(result.ok, true);
   assert.equal(result.slot, 1);
   assert.ok(statements.some(({ sql }) => sql.includes("UPPER(code) = ?")));
+});
+
+test("daily promo rewards rotate across the catalog and never include perks", () => {
+  const rewards = selectDailyPromoRewards(() => 0.5, 5);
+  assert.equal(rewards.length, 5);
+  assert.equal(new Set(rewards).size, 5);
+  assert.ok(rewards.every((item) => PROMO_REWARD_ITEMS.includes(item)));
+  for (const perk of ["medallion", "lollipop", "soda_hat", "chef_hat", "moon_medallion", "golden_coin"]) {
+    assert.equal(PROMO_REWARD_ITEMS.includes(perk), false);
+  }
+  assert.throws(() => selectDailyPromoRewards(() => 1, 5), RangeError);
+});
+
+test("promo redemption rejects every perk even if it is stored in the promo table", async () => {
+  const db = {
+    prepare(sql) {
+      return { bind() { return { async first() {
+        if (sql.includes("SELECT reward_item, expires_at, owner_user_id FROM promo_codes")) return { reward_item: "medallion", expires_at: 5000 };
+        throw new Error("Unexpected query: " + sql);
+      } }; } };
+    },
+  };
+  const result = await redeemPromoReward(db, "42", "PERKCODE", 1000);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "invalid_reward");
+});
+
+test("personal promo codes cannot be redeemed by another player", async () => {
+  const db = {
+    prepare(sql) {
+      return { bind() { return { async first() {
+        if (sql.includes("SELECT reward_item, expires_at, owner_user_id FROM promo_codes")) {
+          return { reward_item: "glitch", expires_at: 5000, owner_user_id: "123" };
+        }
+        throw new Error("Unexpected query: " + sql);
+      } }; } };
+    },
+  };
+  const result = await redeemPromoReward(db, "42", "PERSONAL", 1000);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "not_found");
+});
+
+test("work promo chance uses base chance and active legacy boosts", () => {
+  const now=1000;
+  assert.equal(calculateWorkPromoChance({}, "", now),0.10);
+  assert.equal(calculateWorkPromoChance({
+    promo_boost_until:1100,
+    sandwich_promo_until:1100,
+    kfc_promo_until:1100,
+    chef_buff_until:1100,
+  },"medallion",now),1);
+  assert.equal(calculateWorkPromoChance({},"lollipop",now),0.25);
+  assert.equal(calculateWorkPromoChance({sandwich_promo_until:999},"",now),0.10);
 });
