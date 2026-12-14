@@ -24,7 +24,7 @@ const CATALOG = {
   battlepass_icicle: { emoji: "🧊", title: "Сосулька", description: "10 использований: +200 к следующей работе, затем ×2 ко всей награде." },
   battlepass_dimentor_cookies: { emoji: "🍪", title: "Имбирные печеньки Диментора", description: "Снимают кулдаун работы; +50% удачи на 24 часа и +500 к каждой работе на 24 часа." },
   medallion: { emoji: "🏅", title: "Медальон", description: "+18% к выплате за работу" },
-  lollipop: { emoji: "🍭", title: "Леденец", description: "−8 минут к работе и +15 процентных пунктов к шансу промокода." },
+  lollipop: { emoji: "🍭", title: "Леденец", description: "−8 минут к работе, +15 процентных пунктов к шансу промокода и +100🌀 к выигрышам в играх." },
   soda_hat: { emoji: "🧢", title: "Шапка", description: "Работа доступна в 2 раза быстрее и +300 к награде" },
   chef_hat: { emoji: "👨‍🍳", title: "Повар", description: "После съедобного предмета: +50🌀 и +15% к выплатам за работу на 10 минут" },
   moon_medallion: { emoji: "🌕", title: "Медальон тыквенной луны", description: "+500🌀 к работе, −5 минут к перезарядке и +20% удачи." },
@@ -318,6 +318,7 @@ async function initializeStoreSchema(db) {
     ["blue_check", "INTEGER NOT NULL DEFAULT 0"],
     ["backpack_until", "INTEGER NOT NULL DEFAULT 0"],
     ["rubber_band_until", "INTEGER NOT NULL DEFAULT 0"],
+    ["lemonade_bonus_until", "INTEGER NOT NULL DEFAULT 0"],
   ];
   for (const [name, definition] of additions) {
     if (!existing.has(name)) {
@@ -1188,7 +1189,10 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     const config = item === "milkshake" ? [70,15*60,8*60] : item === "chocolate" ? [25,5*60,0] : [15,10*60,6*60];
     if (config[2]) await reduceWorkCooldown(db,userId,config[2]);
-    if (item === "lemonade") await reduceRouletteCooldown(db,userId,6*60);
+    if (item === "lemonade") {
+      await reduceRouletteCooldown(db,userId,6*60);
+      await db.prepare("UPDATE users SET lemonade_bonus_until=MAX(lemonade_bonus_until,?) WHERE telegram_id=?").bind(now+10*60,userId).run();
+    }
     await setFlatWorkBonus(db,userId,config[0],config[1]);
     const labels = {
       milkshake: "🥛 −8 минут к работе и +70🌀 к работе на 15 минут.",
@@ -1377,7 +1381,7 @@ async function getStoreUser(db, userId) {
     "SELECT telegram_id, balance, gold, gold_bits, equipped_item, vip_permanent, vip_until, " +
     "blue_check, backpack_until, rubber_band_until, chef_buff_until, work_bonus_until, work_bonus_amount, " +
     "work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until, shop_discount_until, shop_discount_pct, " +
-    "pass_bag_until, pass_bag_start_slot, pass_bag_end_slot, pass_next_work_bonus, pass_next_work_multiplier, pass_luck_until, pass_luck_percent, coin_bonus_until, coin_bonus_percent, clover_bonus_until, laptop_bonus_until, dimentor_tea_until, pokofon_until, bad_luck_until, bad_luck_percent, promo_boost_until, heart_luck_until, kfc_promo_until, sandwich_promo_until FROM users WHERE telegram_id = ?",
+    "pass_bag_until, pass_bag_start_slot, pass_bag_end_slot, pass_next_work_bonus, pass_next_work_multiplier, pass_luck_until, pass_luck_percent, coin_bonus_until, coin_bonus_percent, clover_bonus_until, laptop_bonus_until, dimentor_tea_until, pokofon_until, bad_luck_until, bad_luck_percent, promo_boost_until, heart_luck_until, kfc_promo_until, sandwich_promo_until, lemonade_bonus_until FROM users WHERE telegram_id = ?",
   ).bind(userId).first();
   if (!user) throw new Error("Player profile does not exist.");
   return user;
