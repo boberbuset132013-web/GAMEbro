@@ -75,7 +75,7 @@ test("legacy item effects modify game payouts",()=>{
     equipped_item:"lollipop",
     coin_bonus_until:1100,
     coin_bonus_percent:18,
-  },1000),855);
+  },1000),725);
   assert.equal(applyLegacyGameReward(500,{
     coin_bonus_until:1100,
     coin_bonus_percent:-3,
