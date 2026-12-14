@@ -1048,7 +1048,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   }
   if (item === "rubber_band") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Резинка уже использована.");
-    await db.prepare("UPDATE users SET rubber_band_until=MAX(rubber_band_until,?)+259200,bad_luck_until=?,bad_luck_percent=0,coin_bonus_until=CASE WHEN coin_bonus_percent<0 THEN ? ELSE coin_bonus_until END,coin_bonus_percent=CASE WHEN coin_bonus_percent<0 THEN 0 ELSE coin_bonus_percent END WHERE telegram_id=?").bind(now,now,now,userId).run();
+    await db.prepare("UPDATE users SET rubber_band_until=?,bad_luck_until=?,bad_luck_percent=0 WHERE telegram_id=?").bind(now+259200,now,userId).run();
     return await sendUseResult(env,chatId,fromButton,"🩹 Резинка активирована на 3 дня: защита от плохих эффектов. При проигрыше в рулетке блокировка будет только 2 минуты.");
   }
   if (item === "package_items") {
