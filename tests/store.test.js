@@ -75,7 +75,7 @@ test("daily promo codes redeem even when the sent code contains lowercase letter
           statements.push({ sql, args });
           return {
             async first() {
-              if (sql.includes("SELECT reward_item, expires_at FROM promo_codes")) {
+              if (sql.includes("SELECT reward_item, expires_at, owner_user_id FROM promo_codes")) {
                 assert.match(sql, /UPPER\(code\) = \?/);
                 assert.equal(args[0], expectedCode);
                 return { reward_item: "bear", expires_at: 5000 };
@@ -140,4 +140,20 @@ test("promo redemption rejects every perk even if it is stored in the promo tabl
   const result = await redeemPromoReward(db, "42", "PERKCODE", 1000);
   assert.equal(result.ok, false);
   assert.equal(result.reason, "invalid_reward");
+});
+
+test("personal promo codes cannot be redeemed by another player", async () => {
+  const db = {
+    prepare(sql) {
+      return { bind() { return { async first() {
+        if (sql.includes("SELECT reward_item, expires_at, owner_user_id FROM promo_codes")) {
+          return { reward_item: "glitch", expires_at: 5000, owner_user_id: "123" };
+        }
+        throw new Error("Unexpected query: " + sql);
+      } }; } };
+    },
+  };
+  const result = await redeemPromoReward(db, "42", "PERSONAL", 1000);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "not_found");
 });
