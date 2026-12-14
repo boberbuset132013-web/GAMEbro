@@ -22,3 +22,9 @@ test("roulette applies separate win and loss cooldowns",()=>{
   assert.equal(resolveRouletteRoll(0.9,400).cooldown,ROULETTE_LOSS_COOLDOWN_SECONDS);
   assert.equal(resolveRouletteRoll(0.9,400).reward,0);
 });
+
+test("tea adds ten percentage points to roulette win chance when active",()=>{
+  assert.equal(resolveRouletteRoll(0.45,500,ROULETTE_WIN_CHANCE+0.10).won,true);
+  assert.equal(resolveRouletteRoll(0.46,500,ROULETTE_WIN_CHANCE+0.10).won,false);
+  assert.throws(()=>resolveRouletteRoll(0.1,500,1.1),RangeError);
+});
