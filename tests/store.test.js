@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SHOP_RANDOM_BOXES_ENABLED, PROMO_REWARD_ITEMS, buildShopBoxesText, isStoreMessage, redeemPromoReward, resolveBoxRewards, resolveDimentorFoodSet, resolveGiftReward, selectDailyPromoRewards } from "../src/store.js";
+import { SHOP_RANDOM_BOXES_ENABLED, PROMO_REWARD_ITEMS, calculateWorkPromoChance, buildShopBoxesText, isStoreMessage, redeemPromoReward, resolveBoxRewards, resolveDimentorFoodSet, resolveGiftReward, selectDailyPromoRewards } from "../src/store.js";
 
 test("the shop exposes fixed-price products only", () => {
   assert.equal(SHOP_RANDOM_BOXES_ENABLED, true);
@@ -156,4 +156,17 @@ test("personal promo codes cannot be redeemed by another player", async () => {
   const result = await redeemPromoReward(db, "42", "PERSONAL", 1000);
   assert.equal(result.ok, false);
   assert.equal(result.reason, "not_found");
+});
+
+test("work promo chance uses base chance and active legacy boosts", () => {
+  const now=1000;
+  assert.equal(calculateWorkPromoChance({}, "", now),0.10);
+  assert.equal(calculateWorkPromoChance({
+    promo_boost_until:1100,
+    sandwich_promo_until:1100,
+    kfc_promo_until:1100,
+    chef_buff_until:1100,
+  },"medallion",now),1);
+  assert.equal(calculateWorkPromoChance({},"lollipop",now),0.25);
+  assert.equal(calculateWorkPromoChance({sandwich_promo_until:999},"",now),0.10);
 });
