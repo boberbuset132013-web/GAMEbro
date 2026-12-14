@@ -12,7 +12,7 @@ export function isCubesMessage(text) {
 
 const CUBES_BASE_WIN_CHANCE = 56 / 216;
 
-export function resolveCubesRoll(dice, reward = 0, luckBonus = 0, luckRoll = 1) {
+export function resolveCubesRoll(dice, reward = 0, luckBonus = 0, luckRoll = 0.9999999999999999) {
   if (!Array.isArray(dice) || dice.length !== 3 ||
       dice.some((value) => !Number.isInteger(value) || value < 1 || value > 6)) {
     throw new TypeError("Three dice values from 1 to 6 are required.");
