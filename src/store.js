@@ -746,6 +746,22 @@ async function increaseWorkCooldown(db,userId,seconds) {
   const last=Number(row?.last_work_at||0);
   await db.prepare("UPDATE users SET last_work_at=? WHERE telegram_id=?").bind(last?last+seconds*1000:now+seconds*1000-cooldown,userId).run();
 }
+async function reduceRouletteCooldown(db,userId,seconds) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS roulette_sessions (telegram_id TEXT PRIMARY KEY, blocked_until INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '')").run();
+  const row=await db.prepare("SELECT blocked_until,last_result FROM roulette_sessions WHERE telegram_id=?").bind(userId).first();
+  const now=Math.floor(Date.now()/1000),blocked=Number(row?.blocked_until||0);
+  if(row?.last_result!=="loss"||blocked<=now)return false;
+  const result=await db.prepare("UPDATE roulette_sessions SET blocked_until=? WHERE telegram_id=? AND last_result=? AND blocked_until=?").bind(Math.max(now,blocked-seconds),userId,"loss",blocked).run();
+  return Number(result.meta?.changes||0)>0;
+}
+async function halveRouletteCooldown(db,userId) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS roulette_sessions (telegram_id TEXT PRIMARY KEY, blocked_until INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '')").run();
+  const row=await db.prepare("SELECT blocked_until,last_result FROM roulette_sessions WHERE telegram_id=?").bind(userId).first();
+  const now=Math.floor(Date.now()/1000),blocked=Number(row?.blocked_until||0);
+  if(row?.last_result!=="loss"||blocked<=now)return false;
+  const result=await db.prepare("UPDATE roulette_sessions SET blocked_until=? WHERE telegram_id=? AND last_result=? AND blocked_until=?").bind(now+Math.floor((blocked-now)/2),userId,"loss",blocked).run();
+  return Number(result.meta?.changes||0)>0;
+}
 async function halveWorkCooldown(db,userId) {
   const now=Date.now(),cooldown=await effectiveWorkCooldown(db,userId,now);
   const row=await db.prepare("SELECT last_work_at FROM users WHERE telegram_id=?").bind(userId).first();
@@ -915,8 +931,9 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     const charge=await useItemCharge(db,userId,slot,item,row.uses_left,5);
     if(!charge.ok) return await replyUseError(env,chatId,fromButton,"Банка таблеток уже изменилась. Открой инвентарь заново.");
     const changed=await reduceWorkCooldown(db,userId,10*60);
+    const rouletteChanged=await reduceRouletteCooldown(db,userId,5*60);
     const tail=charge.removed?"\\n💊 Банка опустела.":"\\n💊 Осталось: "+charge.remaining+"/5.";
-    return await sendUseResult(env,chatId,fromButton,(changed?"💊 Таймер работы сокращён на 10 минут.":"💊 Активного таймера работы не было.")+tail);
+    return await sendUseResult(env,chatId,fromButton,(changed||rouletteChanged?"💊 Таймер работы сокращён на 10 минут, рулетки — на 5 минут.":"💊 Активных таймеров не было.")+tail);
   }
   if (item === "first_aid_kit") {
     const uses=row.uses_left===null||row.uses_left===undefined?3:Math.max(0,Number(row.uses_left)||0);
@@ -1128,13 +1145,15 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
   }
   if (item === "coffee") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    await reduceWorkCooldown(db,userId,5*60);
-    return await sendUseResult(env,chatId,fromButton,"☕ Таймер работы сокращён на 5 минут.");
+    const workChanged=await reduceWorkCooldown(db,userId,5*60);
+    const rouletteChanged=await reduceRouletteCooldown(db,userId,5*60);
+    return await sendUseResult(env,chatId,fromButton,workChanged||rouletteChanged?"☕ Таймер работы и/или блокировка рулетки сокращены на 5 минут.":"☕ Активных таймеров не было.");
   }
   if (item === "milkshake" || item === "chocolate" || item === "lemonade") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
     const config = item === "milkshake" ? [70,15*60,8*60] : item === "chocolate" ? [25,5*60,0] : [15,10*60,6*60];
     if (config[2]) await reduceWorkCooldown(db,userId,config[2]);
+    if (item === "lemonade") await reduceRouletteCooldown(db,userId,6*60);
     await setFlatWorkBonus(db,userId,config[0],config[1]);
     const labels = {
       milkshake: "🥛 −8 минут к работе и +70🌀 к работе на 15 минут.",
@@ -1158,7 +1177,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     if(item==="dimentor_burger"){await db.prepare("UPDATE users SET balance=balance+500 WHERE telegram_id=?").bind(userId).run();await setNextWorkBonus(db,userId,300,20*60);message="🍔 +500🌀 и +300🌀 к следующей работе на 20 минут.";}
     if(item==="dimentor_sandwich")message="🥪 Старый бонус +30% к шансу случайного промокода отключён: в текущем Worker нет такого случайного дропа.";
     if(item==="dimentor_lunch"){await reduceWorkCooldown(db,userId,10*60);await db.prepare("UPDATE users SET coin_bonus_until=?,coin_bonus_percent=10 WHERE telegram_id=?").bind(now+20*60,userId).run();message="🍱 −10 минут к работе и +10% удачи на 20 минут.";}
-    if(item==="dimentor_coffee"){await reduceWorkCooldown(db,userId,25*60);await db.prepare("UPDATE users SET bad_luck_until=?,bad_luck_percent=0,coin_bonus_until=CASE WHEN coin_bonus_percent<0 THEN ? ELSE coin_bonus_until END,coin_bonus_percent=CASE WHEN coin_bonus_percent<0 THEN 0 ELSE coin_bonus_percent END WHERE telegram_id=?").bind(now,now,userId).run();message="☕ −25 минут к работе и сняты негативные эффекты.";}
+    if(item==="dimentor_coffee"){await reduceWorkCooldown(db,userId,25*60);await reduceRouletteCooldown(db,userId,5*60);await db.prepare("UPDATE users SET bad_luck_until=?,bad_luck_percent=0,coin_bonus_until=CASE WHEN coin_bonus_percent<0 THEN ? ELSE coin_bonus_until END,coin_bonus_percent=CASE WHEN coin_bonus_percent<0 THEN 0 ELSE coin_bonus_percent END WHERE telegram_id=?").bind(now,now,userId).run();message="☕ −25 минут к работе, −5 минут блокировки рулетки и сняты негативные эффекты.";}
     if(item==="dimentor_chocolate"){await setNextWorkBonus(db,userId,1000,15*60);await db.prepare("UPDATE users SET coin_bonus_until=?,coin_bonus_percent=15 WHERE telegram_id=?").bind(now+15*60,userId).run();message="🍫 +1 000🌀 к следующей работе и +15% удачи на 15 минут.";}
     const chef = item === "dimentor_tea" ? false : await applyChefHatEffect(db,userId,now);
     return await sendUseResult(env,chatId,fromButton,message+(chef?"\n👨‍🍳 Повар: +50🌀 и +15% к выплатам на 10 минут.":""));
@@ -1174,10 +1193,11 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,"🖥️ +500🌀 и +5% удачи на 30 минут.");
   }
   if (item === "energy") {
-    const reduced=await halveWorkCooldown(db,userId);
-    if(!reduced)return await replyUseError(env,chatId,fromButton,"⚡ Нет активного таймера работы. Энергетик сохранён.");
+    const workReduced=await halveWorkCooldown(db,userId);
+    const rouletteReduced=await halveRouletteCooldown(db,userId);
+    if(!workReduced&&!rouletteReduced)return await replyUseError(env,chatId,fromButton,"⚡ Нет активных таймеров. Энергетик сохранён.");
     if(!await consumeInventoryItem(db,userId,slot,item))return await replyUseError(env,chatId,fromButton,"Предмет уже использован.");
-    return await sendUseResult(env,chatId,fromButton,"⚡ Оставшееся время до работы уменьшено вдвое.");
+    return await sendUseResult(env,chatId,fromButton,"⚡ Оставшееся время работы и/или рулетки уменьшено вдвое.");
   }
   if (item === "flashka") {
     const rows=await db.prepare("SELECT item_id FROM inventory WHERE telegram_id=? AND slot<>? ORDER BY slot").bind(userId,slot).all();
