@@ -18,7 +18,7 @@ const GOLD_PRODUCTS = {
 
 const CATALOG = {
   diamond: { emoji: "💎", title: "Алмаз", description: "VIP на 1 день" },
-  rubber_band: { emoji: "🩹", title: "Резинка", description: "3 дня защиты от негативных эффектов (эффекты старых режимов пока не подключены)" },
+  rubber_band: { emoji: "🩹", title: "Резинка", description: "3 дня защиты от плохих эффектов; проигрыш в рулетке блокирует игру только на 2 минуты." },
   backpack: { emoji: "🎒", title: "Рюкзак", description: "+7 слотов на 3 дня" },
   battlepass_bag: { emoji: "🎁", title: "Мешок с подарками", description: "+10 слотов в инвентаре на 15 дней. После окончания срока оставшиеся предметы заворачиваются в подарок." },
   battlepass_icicle: { emoji: "🧊", title: "Сосулька", description: "10 использований: +200 к следующей работе, затем ×2 ко всей награде." },
@@ -1008,6 +1008,11 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     if(outcome.kind==="work") await reduceWorkCooldown(db,userId,15*60);
     return await sendUseResult(env,chatId,fromButton,"🧪 "+outcome.text);
   }
+  if (item === "rubber_band") {
+    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Резинка уже использована.");
+    await db.prepare("UPDATE users SET rubber_band_until=MAX(rubber_band_until,?)+259200,bad_luck_until=?,bad_luck_percent=0,coin_bonus_until=CASE WHEN coin_bonus_percent<0 THEN ? ELSE coin_bonus_until END,coin_bonus_percent=CASE WHEN coin_bonus_percent<0 THEN 0 ELSE coin_bonus_percent END WHERE telegram_id=?").bind(now,now,now,userId).run();
+    return await sendUseResult(env,chatId,fromButton,"🩹 Резинка активирована на 3 дня: защита от плохих эффектов. При проигрыше в рулетке блокировка будет только 2 минуты.");
+  }
   if (item === "bear" || item === "heart") {
     await db.prepare("CREATE TABLE IF NOT EXISTS roulette_sessions (telegram_id TEXT PRIMARY KEY, blocked_until INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER NOT NULL DEFAULT 0, last_result TEXT NOT NULL DEFAULT '')").run();
     const revived = await db.batch([
@@ -1146,9 +1151,6 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     const key = "mirror_pending_" + userId;
     await db.prepare("INSERT OR REPLACE INTO app_state (key,value) VALUES (?,?)").bind(key,JSON.stringify({expiresAt:now+300})).run();
     return await sendUseResult(env,chatId,fromButton,"🪞 Зеркальная сущность появилась. Напиши два разных номера слотов через пробел (например: 3 7). У тебя 5 минут. Для отмены напиши «отмена».");
-  }
-  if (item === "bear" || item === "heart" || item === "tea" || item === "coin" || item === "clover") {
-    return await replyUseError(env,chatId,fromButton,"Эффект этого предмета был связан с удалёнными режимами старого бота. Предмет сохранён.");
   }
   if (EDIBLE_ITEMS.has(item)) {
     if (!await hasOwnedPerk(db,userId,"chef_hat") || String(user.equipped_item||"")!=="chef_hat")
