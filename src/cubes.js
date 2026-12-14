@@ -110,8 +110,8 @@ export async function handleCubesMessage(message, env) {
     ? "🎉 <b>Победа!</b> Начислено: <b>+" + payout + "🌀</b>"
     : "В этот раз победы нет. Ставка −" + CUBES_COST + "🌀."; 
   const luckText = outcome.luckTriggered
-    ? "\\n🍀 Удача изменила исход броска!"
-    : outcome.luckBlocked ? "\\n💀 Негативная удача помешала победе." : "";
+    ? "\n🍀 Удача изменила исход броска!"
+    : outcome.luckBlocked ? "\n💀 Негативная удача помешала победе." : "";
   await sendMessage(env.BOT_TOKEN, message.chat.id,
     "🎲 <b>КУБЫ GAMEbro</b>\n💸 Стоимость броска: −" + CUBES_COST + "🌀\n━━━━━━━━━━━━━━━━\n" +
     diceFaces + " = <b>" + outcome.total + "</b>\n\n" +
