@@ -10,9 +10,10 @@ export function isRouletteMessage(text) {
   return ["рулетка","рулет","roulette","/roulette"].includes(value);
 }
 
-export function resolveRouletteRoll(randomValue,reward) {
+export function resolveRouletteRoll(randomValue,reward,winChance=ROULETTE_WIN_CHANCE) {
   if(typeof randomValue!=="number"||randomValue<0||randomValue>=1) throw new RangeError("randomValue must be in [0,1).");
-  const won=randomValue<ROULETTE_WIN_CHANCE;
+  if(typeof winChance!=="number"||winChance<0||winChance>1) throw new RangeError("winChance must be in [0,1].");
+  const won=randomValue<winChance;
   if(won&&(!Number.isInteger(reward)||reward<ROULETTE_WIN_MIN||reward>ROULETTE_WIN_MAX)) {
     throw new RangeError("Winning reward must be between 400 and 650.");
   }
@@ -47,7 +48,10 @@ export async function handleRouletteMessage(message,env) {
     await sendMessage(env.BOT_TOKEN,chatId,"❌ Для рулетки нужно "+ROULETTE_COST+"🌀.");
     return true;
   }
-  const outcome=resolveRouletteRoll(Math.random(),randomInt(ROULETTE_WIN_MIN,ROULETTE_WIN_MAX));
+  const userEffects=await db.prepare("SELECT tea_bonus_until FROM users WHERE telegram_id=?").bind(userId).first();
+  const teaBonus=Number(userEffects?.tea_bonus_until||0)>now?0.10:0;
+  const effectiveWinChance=Math.min(0.95,ROULETTE_WIN_CHANCE+teaBonus);
+  const outcome=resolveRouletteRoll(Math.random(),randomInt(ROULETTE_WIN_MIN,ROULETTE_WIN_MAX),effectiveWinChance);
   if(outcome.won) await db.prepare("UPDATE users SET balance=balance+? WHERE telegram_id=?").bind(outcome.reward,userId).run();
   const blockedUntil=now+outcome.cooldown;
   await db.prepare("UPDATE roulette_sessions SET blocked_until=?,last_played_at=?,last_result=? WHERE telegram_id=?")
