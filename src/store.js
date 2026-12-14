@@ -987,15 +987,16 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     return await sendUseResult(env,chatId,fromButton,"🎲 Выпало "+roll+"! "+(won?"💰 +1 500🌀":"💸 −300🌀")+".");
   }
   if (item === "chaos_potion") {
-    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Зелье хаоса уже использовано.");
     const outcomes = [
-      { kind:"luck", text:"🍀 Прилив удачи: эффект старых режимов сейчас не применяется." },
-      { kind:"bad_luck", text:"💀 Негативная удача старых режимов сейчас не применяется." },
-      { kind:"promo", text:"🎫 Усиление промо-шанса не применяется: случайный дроп промокодов отключён." },
+      { kind:"luck", text:"🍀 Прилив удачи старых режимов не поддерживается текущими режимами. Предмет сохранён." },
+      { kind:"bad_luck", text:"💀 Негативная удача старых режимов не поддерживается текущими режимами. Предмет сохранён." },
+      { kind:"promo", text:"🎫 Усиление промо-шанса не поддерживается: случайный дроп промокодов отключён. Предмет сохранён." },
       { kind:"work", text:"⏱ Работа стала ближе." },
       { kind:"nothing", text:"😐 Зелье оказалось водой." },
     ];
     const outcome=outcomes[Math.floor(Math.random()*outcomes.length)];
+    if(outcome.kind!=="work" && outcome.kind!=="nothing") return await replyUseError(env,chatId,fromButton,"🧪 "+outcome.text);
+    if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Зелье хаоса уже использовано.");
     if(outcome.kind==="work") await reduceWorkCooldown(db,userId,15*60);
     return await sendUseResult(env,chatId,fromButton,"🧪 "+outcome.text);
   }
