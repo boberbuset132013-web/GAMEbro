@@ -737,7 +737,8 @@ async function handleUpdate(update, env) {
   const message = update?.message;
   if (!message?.chat?.id || !message?.from?.id || typeof message.text !== "string") return;
 
-  const rawText = message.text.trim();
+  // Telegram group commands may arrive as /command@BotName; accept the same form for text aliases.
+  const rawText = message.text.trim().replace(/^(\\S+)@[A-Za-z0-9_]+(?=\\s|$)/, "$1");
   const lowered = rawText.toLowerCase();
   const startCommand = lowered === "/start" || lowered.startsWith("/start ") || lowered.startsWith("/start@");
   const descriptionMatch = rawText.match(/^(?:\+описание|описание|\/description(?:@\w+)?)(?:\s+([\s\S]+))?$/i);
@@ -790,7 +791,10 @@ async function handleUpdate(update, env) {
     "INSERT INTO known_chats (chat_id, chat_type, title, active, first_seen_at, last_seen_at) VALUES (?, ?, ?, 1, ?, ?) " +
     "ON CONFLICT(chat_id) DO UPDATE SET chat_type = excluded.chat_type, title = excluded.title, active = 1, last_seen_at = excluded.last_seen_at",
   ).bind(String(message.chat.id), String(message.chat.type || "private"), knownChatTitle, knownChatNow, knownChatNow).run();
-  const actionMessage = rawText.startsWith("/") ? { ...message, text: command } : message;
+  // Feature handlers receive the canonical command, including emoji-prefixed aliases.
+  const actionMessage = rawText.startsWith("/") || command !== lowered
+    ? { ...message, text: command }
+    : message;
   await ensureUser(env.shop_db, message.from);
 
   if (broadcastMatch) {
