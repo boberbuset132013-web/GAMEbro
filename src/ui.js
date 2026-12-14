@@ -3,7 +3,6 @@ export const MAIN_MENU_ACTIONS = Object.freeze([
   Object.freeze(["🛒 Магазин", "shop"]),
   Object.freeze(["🎒 Инвентарь", "inventory"]),
   Object.freeze(["🏆 Достижения", "achievements"]),
-  Object.freeze(["🎄 Батл пасс", "pass"]),
   Object.freeze(["📊 Топ игроков", "top"]),
   Object.freeze(["❔ Команды", "help"]),
 ]);
