@@ -738,7 +738,7 @@ async function handleUpdate(update, env) {
   if (!message?.chat?.id || !message?.from?.id || typeof message.text !== "string") return;
 
   // Telegram group commands may arrive as /command@BotName; accept the same form for text aliases.
-  const rawText = message.text.trim().replace(/^(\\S+)@[A-Za-z0-9_]+(?=\\s|$)/, "$1");
+  const rawText = message.text.trim().replace(/^(\S+)@[A-Za-z0-9_]+(?=\s|$)/, "$1");
   const lowered = rawText.toLowerCase();
   const startCommand = lowered === "/start" || lowered.startsWith("/start ") || lowered.startsWith("/start@");
   const descriptionMatch = rawText.match(/^(?:\+описание|описание|\/description(?:@\w+)?)(?:\s+([\s\S]+))?$/i);
@@ -965,6 +965,7 @@ export function normalizeCommand(raw) {
     .toLowerCase()
     .replace(/^\/+/, "")
     .replace(/@\S+$/, "")
+    .replace(/^[^\p{L}\p{N}]+/u, "")
     .replace(/[.!?]+$/g, "")
     .trim();
   const aliases = {
