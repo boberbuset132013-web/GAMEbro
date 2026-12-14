@@ -983,7 +983,7 @@ async function handleWork(message, user, env) {
   const db = env.shop_db;
   const now = Date.now();
   const player = await db.prepare(
-    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until, pass_next_work_bonus, pass_next_work_multiplier FROM users WHERE telegram_id = ?",
+    "SELECT equipped_item, vip_permanent, vip_until, chef_buff_until, work_bonus_until, work_bonus_amount, work_flat_until, work_flat_amount, work_multiplier_until, work_multiplier, beer_bonus_until, kfc_bonus_until, kfc_promo_until, sandwich_promo_until, promo_boost_until, pass_next_work_bonus, pass_next_work_multiplier FROM users WHERE telegram_id = ?",
   ).bind(String(user.id)).first();
   const storedPerk = String(player?.equipped_item || "");
   let equippedPerk = "";
@@ -1053,6 +1053,26 @@ async function handleWork(message, user, env) {
   );
   const multipliedSubtotal = Math.trunc(subtotal * workMultiplier);
   const chefBuffActive = Number(player?.chef_buff_until || 0) > nowSeconds;
+  const promoChance = Math.min(1,
+    0.10 +
+    (Number(player?.promo_boost_until || 0) > nowSeconds ? 0.10 : 0) +
+    (Number(player?.sandwich_promo_until || 0) > nowSeconds ? 0.30 : 0) +
+    (Number(player?.kfc_promo_until || 0) > nowSeconds ? 0.50 : 0) +
+    (equippedPerk === "medallion" ? 0.18 : 0) +
+    (equippedPerk === "lollipop" ? 0.15 : 0) +
+    (chefBuffActive ? 0.15 : 0)
+  );
+  let workPromoCode = "";
+  if (Math.random() < promoChance) {
+    const rewardItem = PROMO_REWARD_ITEMS[randomInt(0,PROMO_REWARD_ITEMS.length-1)];
+    for (let attempt=0; attempt<5 && !workPromoCode; attempt+=1) {
+      const candidate = randomPromoCode(10);
+      const inserted = await db.prepare(
+        "INSERT OR IGNORE INTO promo_codes (code,reward_item,position,expires_at,created_at,owner_user_id) VALUES (?,?,0,?,?,?)",
+      ).bind(candidate,rewardItem,nowSeconds+24*60*60,nowSeconds,String(user.id)).run();
+      if (Number(inserted.meta?.changes || 0)>0) workPromoCode=candidate;
+    }
+  }
   const chefBuffBonus = chefBuffActive ? Math.round(multipliedSubtotal * 0.15) : 0;
   // The work action itself pays 100–300 points. Perks and active boosts
   // are additional bonuses and must never be clipped by the base reward range.
@@ -1090,7 +1110,8 @@ async function handleWork(message, user, env) {
       (bonusTotal > 0 ? "💰 Итого с бонусами: <b>" + formatNumber(totalReward) + "🌀</b>\n" : "") +
       bonusExplanation + "\n" +
       (battlePassSnowflakesAdded ? "❄ Боевой пропуск: +50 снежинок\n" : "") +
-      "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>",
+            "📊 Баланс: <b>" + formatNumber(row.balance) + "🌀</b>" +
+      (workPromoCode ? "\\n🎫 Промокод за работу: <code>" + workPromoCode + "</code>\\n⏳ Действует 24 часа. Активировать можешь только ты." : ""),
   );
 
   await recordBattlePassActivities(db,user.id,[{event:"work",amount:1},{event:"work_points",amount:totalReward}]);
