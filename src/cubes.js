@@ -79,7 +79,7 @@ export async function handleCubesMessage(message, env) {
   }
 
   const luckEffects = await db.prepare(
-    "SELECT coin_bonus_until,coin_bonus_percent,clover_bonus_until,laptop_bonus_until,dimentor_tea_until,pokofon_until,heart_luck_until,bad_luck_until,bad_luck_percent,rubber_band_until FROM users WHERE telegram_id=?",
+    "SELECT coin_bonus_until,coin_bonus_percent,clover_bonus_until,laptop_bonus_until,dimentor_tea_until,pokofon_until,equipped_item,vip_permanent,vip_until,chef_buff_until,heart_luck_until,bad_luck_until,bad_luck_percent,rubber_band_until FROM users WHERE telegram_id=?",
   ).bind(userId).first();
   const luckBonus = getLegacyLuckBonus(luckEffects,now);
   const dice = [];
