@@ -243,18 +243,22 @@ async function buyBoxProduct(db,userId,sku) {
   const pointReward=rewards.filter((reward)=>reward.type==="points").reduce((sum,reward)=>sum+reward.amount,0);
   const slots=await listFreeSlots(db,userId,0);
   if(slots.length<itemRewards.length)return {ok:false,message:"Нужно свободных слотов: "+itemRewards.length+".",page:"inventory"};
-  const statements=[
+  const statements=[];
+  for(let i=0;i<itemRewards.length;i++) {
+    statements.push(db.prepare(
+      "INSERT INTO inventory (telegram_id,slot,item_id) " +
+      "SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE telegram_id=? AND balance>=?)",
+    ).bind(userId,slots[i],itemRewards[i].item,userId,price));
+  }
+  statements.push(
     db.prepare("UPDATE users SET balance=balance-?+? WHERE telegram_id=? AND balance>=?")
       .bind(price,pointReward,userId,price),
-  ];
-  for(let i=0;i<itemRewards.length;i++) {
-    statements.push(db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE changes()>0")
-      .bind(userId,slots[i],itemRewards[i].item));
-  }
+  );
   try {
     const result=await db.batch(statements);
-    if(!Number(result[0]?.meta?.changes||0))return {ok:false,message:"Не хватает очков: нужно "+formatNumber(price)+"🌀.",page:"boxes"};
-    if(itemRewards.some((_,i)=>!Number(result[i+1]?.meta?.changes||0))) {
+    const debitResult=result[itemRewards.length];
+    if(!Number(debitResult?.meta?.changes||0))return {ok:false,message:"Не хватает очков: нужно "+formatNumber(price)+"🌀.",page:"boxes"};
+    if(itemRewards.some((_,i)=>!Number(result[i]?.meta?.changes||0))) {
       return {ok:false,message:"Не удалось сохранить все предметы. Открой инвентарь перед повторной попыткой.",page:"boxes"};
     }
     let itemIndex=0;
@@ -890,15 +894,18 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     const freeSlots=await listFreeSlots(db,userId,slot);
     if(freeSlots.length<3) return await replyUseError(env,chatId,fromButton,"Для открытия комплекта нужны 3 свободных слота. Предмет сохранён.");
     try {
-      const statements=[
-        db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=?").bind(userId,slot,item),
-      ];
+      const statements=[];
       for(let i=0;i<rewards.length;i++) {
-        statements.push(db.prepare("INSERT INTO inventory (telegram_id,slot,item_id) SELECT ?,?,? WHERE changes()>0")
-          .bind(userId,freeSlots[i],rewards[i]));
+        statements.push(db.prepare(
+          "INSERT INTO inventory (telegram_id,slot,item_id) " +
+          "SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM inventory WHERE telegram_id=? AND slot=? AND item_id=?)",
+        ).bind(userId,freeSlots[i],rewards[i],userId,slot,item));
       }
+      statements.push(
+        db.prepare("DELETE FROM inventory WHERE telegram_id=? AND slot=? AND item_id=?").bind(userId,slot,item),
+      );
       const results=await db.batch(statements);
-      if(!Number(results[0]?.meta?.changes||0)||rewards.some((_,i)=>!Number(results[i+1]?.meta?.changes||0))) {
+      if(!Number(results[rewards.length]?.meta?.changes||0)||rewards.some((_,i)=>!Number(results[i]?.meta?.changes||0))) {
         return await replyUseError(env,chatId,fromButton,"Не удалось безопасно открыть комплект. Проверь инвентарь перед повторной попыткой.");
       }
       const list=rewards.map((id,i)=>"• "+itemLabel(id)+" → слот "+freeSlots[i]).join("\\n");
