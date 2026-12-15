@@ -187,8 +187,8 @@ test("box catalog exactly matches the six requested reward pools", () => {
     "🍝 Спагетти от Диментора (3%)",
   ];
   for (const entry of required) assert.ok(text.includes(entry), "missing shop entry: " + entry);
-  assert.match(text, /32%: \\+500–900🌀/);
-  assert.match(text, /28%: \\+3 800–5 900🌀/);
+  assert.match(text, /32%: \+500–900🌀/);
+  assert.match(text, /28%: \+3 800–5 900🌀/);
 });
 
 test("box catalog text contains real line breaks, not literal backslash-n sequences", () => {
