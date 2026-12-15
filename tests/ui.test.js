@@ -2,20 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MAIN_MENU_ACTIONS, mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "../src/ui.js";
 
-test("main menu includes the battle pass navigation section", () => {
+test("main menu contains only the six requested navigation sections", () => {
   const labels = MAIN_MENU_ACTIONS.map(([label]) => label);
-  assert.deepEqual(labels, ["👤 Профиль", "🛒 Магазин", "🎒 Инвентарь", "🏆 Достижения", "🎄 Батл пасс", "📊 Топ игроков", "❔ Команды"]);
+  assert.deepEqual(labels, ["👤 Профиль", "🛒 Магазин", "🎒 Инвентарь", "🏆 Достижения", "📊 Топ игроков", "❔ Команды"]);
   assert.equal(labels.some((label) => /работ|промокод/i.test(label)), false);
 });
 
-test("main menu creates seven owner-scoped Telegram callback payloads", () => {
+test("main menu creates six owner-scoped Telegram callback payloads", () => {
   const rows = mainMenuKeyboard(123456789).reply_markup.inline_keyboard;
   const buttons = rows.flat();
-  assert.equal(buttons.length, 7);
-  assert.deepEqual(rows.map((row) => row.length), [2, 2, 2, 1]);
+  assert.equal(buttons.length, 6);
+  assert.deepEqual(rows.map((row) => row.length), [2, 2, 2]);
   assert.deepEqual(buttons.map((button) => button.callback_data), [
     "gm:123456789:profile", "gm:123456789:shop", "gm:123456789:inventory",
-    "gm:123456789:achievements", "gm:123456789:pass", "gm:123456789:top", "gm:123456789:help",
+    "gm:123456789:achievements", "gm:123456789:top", "gm:123456789:help",
   ]);
   for (const button of buttons) assert.ok(button.callback_data.length <= 64);
 });
