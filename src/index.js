@@ -174,7 +174,7 @@ export function summarizeTelegramUpdate(update) {
   if (!message) return { updateType: "other", chatType: "unknown", command: "прочее" };
 
   const rawText = String(message.text || "").trim();
-  const normalized = normalizeCommand(rawText.replace(/^(\\S+)@[A-Za-z0-9_]+(?=\\s|$)/, "$1"));
+  const normalized = normalizeCommand(rawText);
   const known = COMMANDS.includes(normalized) || isStoreMessage(rawText);
   return {
     updateType: "message",
@@ -183,11 +183,36 @@ export function summarizeTelegramUpdate(update) {
   };
 }
 
+const webhookDiagnosticsSchema = new WeakMap();
+
+async function ensureWebhookDiagnosticsSchema(db) {
+  let pending = webhookDiagnosticsSchema.get(db);
+  if (!pending) {
+    pending = (async () => {
+      await db.prepare(
+        "CREATE TABLE IF NOT EXISTS webhook_diagnostics (" +
+          "update_id TEXT PRIMARY KEY, update_type TEXT NOT NULL, chat_type TEXT NOT NULL, " +
+          "command TEXT NOT NULL, outcome TEXT NOT NULL, error TEXT, " +
+          "received_at INTEGER NOT NULL, updated_at INTEGER NOT NULL" +
+        ")",
+      ).run();
+      await db.prepare("CREATE INDEX IF NOT EXISTS idx_webhook_diagnostics_updated ON webhook_diagnostics(updated_at DESC)").run();
+    })();
+    webhookDiagnosticsSchema.set(db, pending);
+  }
+  try {
+    await pending;
+  } catch (error) {
+    webhookDiagnosticsSchema.delete(db);
+    throw error;
+  }
+}
+
 async function recordWebhookDiagnostic(db, update, summary, outcome, error = null) {
   const updateId = update?.update_id;
   if (updateId === undefined || updateId === null) return;
   try {
-    await ensureSchema(db);
+    await ensureWebhookDiagnosticsSchema(db);
     const now = Math.floor(Date.now() / 1000);
     await db.prepare(
       "INSERT INTO webhook_diagnostics (update_id, update_type, chat_type, command, outcome, error, received_at, updated_at) " +
@@ -230,10 +255,10 @@ async function sendWebhookDiagnostics(env, chatId) {
   await sendMessage(
     env.BOT_TOKEN,
     chatId,
-    "🛠 <b>ДИАГНОСТИКА ДОСТАВКИ</b>\\n" +
-      "Показываются последние 15 обновлений Telegram. Текст сообщений и ID пользователей не сохраняются.\\n\\n" +
-      (lines.length ? lines.join("\\n") : "Пока нет записей.") +
-      "\\n\\nЕсли сообщения из группы здесь отсутствуют, Telegram не передал их Worker.",
+    "🛠 <b>ДИАГНОСТИКА ДОСТАВКИ</b>\n" +
+      "Показываются последние 15 обновлений Telegram. Текст сообщений и ID пользователей не сохраняются.\n\n" +
+      (lines.length ? lines.join("\n") : "Пока нет записей.") +
+      "\n\nЕсли сообщения из группы здесь отсутствуют, Telegram не передал их Worker.",
   );
 }
 
@@ -812,14 +837,6 @@ async function initializeSchema(db) {
       "chat_id TEXT NOT NULL, telegram_id TEXT NOT NULL, linked_at INTEGER NOT NULL, " +
       "PRIMARY KEY (chat_id, telegram_id))",
   ).run();
-  await db.prepare(
-    "CREATE TABLE IF NOT EXISTS webhook_diagnostics (" +
-      "update_id TEXT PRIMARY KEY, update_type TEXT NOT NULL, chat_type TEXT NOT NULL, " +
-      "command TEXT NOT NULL, outcome TEXT NOT NULL, error TEXT, " +
-      "received_at INTEGER NOT NULL, updated_at INTEGER NOT NULL" +
-    ")",
-  ).run();
-  await db.prepare("CREATE INDEX IF NOT EXISTS idx_webhook_diagnostics_updated ON webhook_diagnostics(updated_at DESC)").run();
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS known_chats (" +
       "chat_id TEXT PRIMARY KEY, chat_type TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', " +
