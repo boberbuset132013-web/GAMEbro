@@ -170,3 +170,29 @@ test("work promo chance uses base chance and active legacy boosts", () => {
   assert.equal(calculateWorkPromoChance({},"lollipop",now),0.25);
   assert.equal(calculateWorkPromoChance({sandwich_promo_until:999},"",now),0.10);
 });
+
+test("box catalog exactly matches the six requested reward pools", () => {
+  const text = buildShopBoxesText();
+  const required = [
+    "🧸 Плюшевый медведь", "☕ Кофе", "🍫 Шоколад", "🥤 Лимонад",
+    "🪙 Монета удачи", "💾 Флешка", "⚡ Энергетик", "🍀 Клевер удачи",
+    "🍵 Чай с щепоткой везения", "🍺 Пивасик", "🔫 Пистолет",
+    "🖥️ Хакерский ноутбук", "🥛 Молочный коктейль", "🪄 Волшебная палочка",
+    "❤️ Сердце", "🍵 «Чай от Диментора?!»", "💊 Банка таблеток",
+    "👁️ Подозрительно выглядящий глаз", "🎲 Кость судьбы", "🪞 Зеркало",
+    "🔮 Хрустальный шар", "🧪 Зелье хаоса",
+    "🍔 Бургер Диментора (25%)", "🥪 Бутерброд Диментора (25%)",
+    "🍱 Обед Диментора (18%)", "☕ Кофе Диментора (15%)",
+    "🍫 Шоколадный Диментор (8%)", "🍵 «Чай от Диментора?!» (6%)",
+    "🍝 Спагетти от Диментора (3%)",
+  ];
+  for (const entry of required) assert.ok(text.includes(entry), "missing shop entry: " + entry);
+  assert.match(text, /32%: \+500–900🌀/);
+  assert.match(text, /28%: \+3 800–5 900🌀/);
+});
+
+test("box catalog text contains real line breaks, not literal backslash-n sequences", () => {
+  const text = buildShopBoxesText();
+  assert.ok(text.includes("\n"));
+  assert.equal(text.includes("\\n"), false);
+});

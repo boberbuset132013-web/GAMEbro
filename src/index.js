@@ -17,6 +17,68 @@ const BOT_DESCRIPTION = "❄🎄GAMEbro — бот для веселья в ча
 const BOT_DESCRIPTION_LANGUAGES = Object.freeze(["ru", "en", "fr", "de"]);
 const BOT_PROFILE_REPAIR_INTERVAL_MS = 60 * 1000;
 const WEBHOOK_REPAIR_INTERVAL_MS = 60 * 1000;
+const GROUP_MESSAGE_ACCESS_ERROR = "Telegram не разрешает читать все сообщения групп.";
+
+export async function ensureTelegramGroupMessageAccess(token, fetchImpl = fetch) {
+  if (!token || typeof fetchImpl !== "function") {
+    return { checked: false, enabled: null, repaired: false, error: "BOT_TOKEN or fetch is unavailable." };
+  }
+
+  const callTelegram = async (method, payload) => {
+    let response;
+    try {
+      response = await fetchImpl("https://api.telegram.org/bot" + token + "/" + method, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        ...(payload ? { body: JSON.stringify(payload) } : {}),
+      });
+    } catch (error) {
+      return { ok: false, error: String(error?.message || "Telegram request failed").slice(0, 180) };
+    }
+
+    let result;
+    try {
+      result = await response.json();
+    } catch {
+      return { ok: false, error: "Telegram returned an unreadable response." };
+    }
+
+    if (!response.ok || result?.ok !== true) {
+      return {
+        ok: false,
+        error: String(result?.description || ("Telegram " + method + " failed")).slice(0, 180),
+      };
+    }
+    return { ok: true, result: result.result };
+  };
+
+  const current = await callTelegram("getMe");
+  if (!current.ok) {
+    return { checked: false, enabled: null, repaired: false, error: current.error };
+  }
+  if (current.result?.can_read_all_group_messages === true) {
+    return { checked: true, enabled: true, repaired: false, error: null };
+  }
+
+  const settings = await callTelegram("setMySettings", { can_read_all_group_messages: true });
+  if (!settings.ok) {
+    return { checked: true, enabled: false, repaired: false, error: settings.error };
+  }
+
+  const verified = await callTelegram("getMe");
+  if (!verified.ok) {
+    return { checked: false, enabled: null, repaired: true, error: verified.error };
+  }
+
+  const enabled = verified.result?.can_read_all_group_messages === true;
+  return {
+    checked: true,
+    enabled,
+    repaired: enabled,
+    error: enabled ? null : GROUP_MESSAGE_ACCESS_ERROR,
+  };
+}
+
 const CANONICAL_WORKER_ORIGIN = "https://mybot.boberbuset132013.workers.dev";
 let webhookRepairAt = 0;
 let webhookRepairToken = "";
@@ -97,9 +159,116 @@ const COMMANDS = [
   "включить ии", "выключить ии", "ai_settings", "ai_on", "ai_off",
 ];
 
+
+export function summarizeTelegramUpdate(update) {
+  const callback = update?.callback_query;
+  if (callback) {
+    return {
+      updateType: "callback_query",
+      chatType: String(callback.message?.chat?.type || "unknown"),
+      command: "кнопка",
+    };
+  }
+
+  const message = update?.message;
+  if (!message) return { updateType: "other", chatType: "unknown", command: "прочее" };
+
+  const rawText = String(message.text || "").trim();
+  const normalized = normalizeCommand(rawText);
+  const known = COMMANDS.includes(normalized) || isStoreMessage(rawText);
+  return {
+    updateType: "message",
+    chatType: String(message.chat?.type || "unknown"),
+    command: known ? normalized.slice(0, 64) : (rawText.startsWith("/") ? "slash-команда" : "обычный текст"),
+  };
+}
+
+const webhookDiagnosticsSchema = new WeakMap();
+
+async function ensureWebhookDiagnosticsSchema(db) {
+  let pending = webhookDiagnosticsSchema.get(db);
+  if (!pending) {
+    pending = (async () => {
+      await db.prepare(
+        "CREATE TABLE IF NOT EXISTS webhook_diagnostics (" +
+          "update_id TEXT PRIMARY KEY, update_type TEXT NOT NULL, chat_type TEXT NOT NULL, " +
+          "command TEXT NOT NULL, outcome TEXT NOT NULL, error TEXT, " +
+          "received_at INTEGER NOT NULL, updated_at INTEGER NOT NULL" +
+        ")",
+      ).run();
+      await db.prepare("CREATE INDEX IF NOT EXISTS idx_webhook_diagnostics_updated ON webhook_diagnostics(updated_at DESC)").run();
+    })();
+    webhookDiagnosticsSchema.set(db, pending);
+  }
+  try {
+    await pending;
+  } catch (error) {
+    webhookDiagnosticsSchema.delete(db);
+    throw error;
+  }
+}
+
+async function recordWebhookDiagnostic(db, update, summary, outcome, error = null) {
+  const updateId = update?.update_id;
+  if (updateId === undefined || updateId === null) return;
+  try {
+    await ensureWebhookDiagnosticsSchema(db);
+    const now = Math.floor(Date.now() / 1000);
+    await db.prepare(
+      "INSERT INTO webhook_diagnostics (update_id, update_type, chat_type, command, outcome, error, received_at, updated_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT(update_id) DO UPDATE SET outcome=excluded.outcome, error=excluded.error, updated_at=excluded.updated_at",
+    ).bind(
+      String(updateId), summary.updateType, summary.chatType, summary.command,
+      outcome, error ? String(error).slice(0, 180) : null, now, now,
+    ).run();
+    await db.prepare(
+      "DELETE FROM webhook_diagnostics WHERE updated_at < ? OR update_id NOT IN " +
+      "(SELECT update_id FROM webhook_diagnostics ORDER BY updated_at DESC LIMIT 100)",
+    ).bind(now - 3 * 86400).run();
+  } catch (diagnosticError) {
+    console.error("Webhook diagnostic write failed:", diagnosticError?.message || "Unknown error");
+  }
+}
+
+async function sendWebhookDiagnostics(env, chatId) {
+  const rows = await env.shop_db.prepare(
+    "SELECT chat_type, command, outcome, error, updated_at FROM webhook_diagnostics ORDER BY updated_at DESC LIMIT 15",
+  ).all();
+  const labels = {
+    private: "ЛС",
+    group: "группа",
+    supergroup: "супергруппа",
+    channel: "канал",
+    received: "получено",
+    processed: "обработано",
+    error: "ошибка",
+  };
+  const lines = (rows.results || []).map((row) => {
+    const time = new Date(Number(row.updated_at || 0) * 1000)
+      .toLocaleTimeString("ru-RU", { timeZone: "Europe/Moscow" });
+    const chat = labels[row.chat_type] || row.chat_type || "чат";
+    const status = labels[row.outcome] || row.outcome || "неизвестно";
+    return time + " · " + chat + " · " + row.command + " · " + status +
+      (row.error ? " (" + escapeHtml(String(row.error).slice(0, 100)) + ")" : "");
+  });
+  await sendMessage(
+    env.BOT_TOKEN,
+    chatId,
+    "🛠 <b>ДИАГНОСТИКА ДОСТАВКИ</b>\n" +
+      "Показываются последние 15 обновлений Telegram. Текст сообщений и ID пользователей не сохраняются.\n\n" +
+      (lines.length ? lines.join("\n") : "Пока нет записей.") +
+      "\n\nЕсли сообщения из группы здесь отсутствуют, Telegram не передал их Worker.",
+  );
+}
+
 export default {
   async scheduled(event, env) {
     if (env.BOT_TOKEN) {
+      const groupAccess = await ensureTelegramGroupMessageAccess(env.BOT_TOKEN);
+      if (!groupAccess.enabled) {
+        console.error("Telegram group-message access is not enabled:", groupAccess.error || "Verification failed");
+      }
       try {
         await enforceTelegramBotProfile(env.BOT_TOKEN);
       } catch (error) {
@@ -161,12 +330,16 @@ export default {
       return new Response("Invalid JSON", { status: 400 });
     }
 
+    const diagnosticSummary = summarizeTelegramUpdate(update);
+    await recordWebhookDiagnostic(env.shop_db, update, diagnosticSummary, "received");
     try {
       // Webhook settings are checked by /health or repaired explicitly.
       // Avoid a getWebhookInfo network request before every Telegram update.
       await handleUpdate(update, env);
+      await recordWebhookDiagnostic(env.shop_db, update, diagnosticSummary, "processed");
       return new Response("OK");
     } catch (error) {
+      await recordWebhookDiagnostic(env.shop_db, update, diagnosticSummary, "error", error?.message || "Unknown error");
       console.error("Telegram update failed:", error?.message || "Unknown error");
       return new Response("Temporary processing error", { status: 500 });
     }
@@ -381,12 +554,16 @@ async function setupWebhook(request, env) {
 }
 
 async function healthCheck(env, workerOrigin) {
+  const groupMessageAccess = env.BOT_TOKEN
+    ? await ensureTelegramGroupMessageAccess(env.BOT_TOKEN)
+    : { checked: false, enabled: null, repaired: false, error: "BOT_TOKEN is not configured" };
   const profile = env.BOT_TOKEN
     ? await enforceTelegramBotProfile(env.BOT_TOKEN)
     : { ok: false, error: "BOT_TOKEN is not configured" };
   let webhook = await getWebhookDiagnostics(env, workerOrigin);
   if (webhook.checked === true &&
-      (!webhook.configured || webhook.urlMatchesWorker === false || webhook.callbackQueriesEnabled === false)) {
+      (!webhook.configured || webhook.urlMatchesWorker === false || webhook.callbackQueriesEnabled === false ||
+       webhook.messageUpdatesEnabled === false)) {
     const repair = await repairTelegramWebhook(env, workerOrigin);
     webhook = await getWebhookDiagnostics(env, workerOrigin);
     webhook.repair = repair;
@@ -394,7 +571,7 @@ async function healthCheck(env, workerOrigin) {
   const buttons = getButtonDiagnostics(webhook);
   if (!env.shop_db) {
     return Response.json(
-      { ok: false, bot: "GAMEbro", database: "not_configured", webhook, buttons },
+      { ok: false, bot: "GAMEbro", database: "not_configured", groupMessageAccess, webhook, buttons },
       { status: 503 },
     );
   }
@@ -409,6 +586,7 @@ async function healthCheck(env, workerOrigin) {
       usersTable: "ready",
       playerCount: Number(row?.total || 0),
       profile,
+      groupMessageAccess,
       webhook,
       buttons,
       commands: COMMANDS,
@@ -420,6 +598,7 @@ async function healthCheck(env, workerOrigin) {
         ok: false,
         bot: "GAMEbro",
         database: "not_ready",
+        groupMessageAccess,
         webhook,
         buttons,
         hint: "D1 binding shop_db is present, but the database query failed. Check Cloudflare D1 permissions and database status.",
@@ -538,6 +717,7 @@ async function getWebhookDiagnostics(env, workerOrigin) {
       checked: true,
       configured: Boolean(info.url),
       urlMatchesWorker: expectedUrl ? info.url === expectedUrl : null,
+      messageUpdatesEnabled: allowed ? allowed.includes("message") : true,
       callbackQueriesEnabled: allowed ? allowed.includes("callback_query") : true,
       allowedUpdates: allowed,
       pendingUpdates: Number(info.pending_update_count || 0),
@@ -751,6 +931,7 @@ async function handleUpdate(update, env) {
   const transferMatch = transferAmount ? [rawText, String(transferAmount), transferUsername] : null;
   const command = startCommand ? "start" : normalizeCommand(rawText);
   const broadcastMatch = rawText.match(/^(?:\/)?оповещение(?:@\w+)?(?:\s+([\s\S]+))?$/i);
+  const debugMatch = /^\/debug(?:@\w+)?$/i.test(rawText) || lowered === "диагностика";
   const startPayload = startCommand
     ? (rawText.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]+))?/i)?.[1] || "")
     : "";
@@ -779,7 +960,7 @@ async function handleUpdate(update, env) {
       !isMineMessage(rawText)));
   // Replies to other participants must not trigger implicit AI replies, but
   // explicit game commands in those replies still need normal command routing.
-  if (!COMMANDS.includes(command) && !broadcastMatch && !descriptionCommand && !transferPrefix &&
+  if (!COMMANDS.includes(command) && !broadcastMatch && !debugMatch && !descriptionCommand && !transferPrefix &&
       !isStoreMessage(rawText) && !isDuelMessage(rawText) && !isFishingMessage(rawText) && !isMinesweeperMessage(rawText) && !isMineMessage(rawText) && !promoInputCandidate &&
       !aiSettingsCommand && !aiEnableCommand && !aiDisableCommand && !aiAddressed) return;
   await ensureSchema(env.shop_db);
@@ -789,6 +970,23 @@ async function handleUpdate(update, env) {
     "INSERT INTO known_chats (chat_id, chat_type, title, active, first_seen_at, last_seen_at) VALUES (?, ?, ?, 1, ?, ?) " +
     "ON CONFLICT(chat_id) DO UPDATE SET chat_type = excluded.chat_type, title = excluded.title, active = 1, last_seen_at = excluded.last_seen_at",
   ).bind(String(message.chat.id), String(message.chat.type || "private"), knownChatTitle, knownChatNow, knownChatNow).run();
+
+  if (debugMatch) {
+    if (message.chat.type !== "private") {
+      await sendMessage(env.BOT_TOKEN, message.chat.id, "Диагностика доступна только в личном чате с ботом.");
+      return;
+    }
+    const configuredCreatorId = String(env.CREATOR_ID || "").trim();
+    const creatorById = configuredCreatorId && String(message.from.id) === configuredCreatorId;
+    const creatorByUsername = String(message.from.username || "").toLowerCase() === CREATOR_USERNAME.toLowerCase();
+    if (!creatorById && !creatorByUsername) {
+      await sendMessage(env.BOT_TOKEN, message.chat.id, "⛔ Команда доступна только создателю бота.");
+      return;
+    }
+    await sendWebhookDiagnostics(env, message.chat.id);
+    return;
+  }
+
   // Feature handlers receive the canonical command, including emoji-prefixed aliases.
   const actionMessage = rawText.startsWith("/") || rawText !== message.text.trim() || command !== lowered
     ? { ...message, text: command }
