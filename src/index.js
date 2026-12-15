@@ -250,7 +250,7 @@ async function sendWebhookDiagnostics(env, chatId) {
     const chat = labels[row.chat_type] || row.chat_type || "чат";
     const status = labels[row.outcome] || row.outcome || "неизвестно";
     return time + " · " + chat + " · " + row.command + " · " + status +
-      (row.error ? " (" + String(row.error).slice(0, 100) + ")" : "");
+      (row.error ? " (" + escapeHtml(String(row.error).slice(0, 100)) + ")" : "");
   });
   await sendMessage(
     env.BOT_TOKEN,
