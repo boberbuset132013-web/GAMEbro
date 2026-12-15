@@ -214,21 +214,21 @@ export function buildShopBoxesText() {
   const drinks = DRINKS_POOL.map(itemLabel).join(" · ");
   const mystery = MYSTERY_BOX_POOL.map(itemLabel).join(" · ");
   const foods = DIMENTOR_FOOD_WEIGHTS.map(({item,weight}) => itemLabel(item) + " (" + weight + "%)").join(" · ");
-  return "📦 <b>БОКСЫ И ПОДАРКИ</b>\\n" +
-    "━━━━━━━━━━━━━━━━━━\\n\\n" +
-    "🎁 <b>Маленький подарок</b> · <b>590🌀</b>\\n" +
-    "<i>32%: +500–900🌀; иначе один случайный предмет:</i> " + small + "\\n\\n" +
-    "🎁 <b>Большой подарок</b> · <b>3 000🌀</b>\\n" +
-    "<i>28%: +3 800–5 900🌀; иначе один случайный предмет:</i> " + big + "\\n\\n" +
-    "🧱 <b>Железный ящик</b> · <b>1 500🌀</b>\\n" +
-    "<i>Три случайных предмета из пула:</i> " + iron + "\\n\\n" +
-    "🥤 <b>Короб напитков</b> · <b>2 500🌀</b>\\n" +
-    "<i>Три случайных напитка:</i> " + drinks + "\\n\\n" +
-    "📦 <b>Таинственный бокс</b> · <b>8 000🌀</b>\\n" +
-    "<i>Три случайных предмета:</i> " + mystery + "\\n\\n" +
-    "🍽️ <b>Комплект еды Диментора</b> · <b>3 500🌀</b>\\n" +
-    "Один комплект. При использовании выдаёт три случайных блюда:\\n" + foods + "\\n\\n" +
-    "━━━━━━━━━━━━━━━━━━\\n" +
+  return "📦 <b>БОКСЫ И ПОДАРКИ</b>\n" +
+    "━━━━━━━━━━━━━━━━━━\n\n" +
+    "🎁 <b>Маленький подарок</b> · <b>590🌀</b>\n" +
+    "<i>32%: +500–900🌀; иначе один случайный предмет:</i> " + small + "\n\n" +
+    "🎁 <b>Большой подарок</b> · <b>3 000🌀</b>\n" +
+    "<i>28%: +3 800–5 900🌀; иначе один случайный предмет:</i> " + big + "\n\n" +
+    "🧱 <b>Железный ящик</b> · <b>1 500🌀</b>\n" +
+    "<i>Три случайных предмета из пула:</i> " + iron + "\n\n" +
+    "🥤 <b>Короб напитков</b> · <b>2 500🌀</b>\n" +
+    "<i>Три случайных напитка:</i> " + drinks + "\n\n" +
+    "📦 <b>Таинственный бокс</b> · <b>8 000🌀</b>\n" +
+    "<i>Три случайных предмета:</i> " + mystery + "\n\n" +
+    "🍽️ <b>Комплект еды Диментора</b> · <b>3 500🌀</b>\n" +
+    "Один комплект. При использовании выдаёт три случайных блюда:\n" + foods + "\n\n" +
+    "━━━━━━━━━━━━━━━━━━\n" +
     "🎒 Предметы поступают в инвентарь; призовые очки сразу добавляются к балансу.";
 }
 
@@ -267,12 +267,12 @@ async function buyBoxProduct(db,userId,sku) {
       const line=(index+1)+". "+itemLabel(reward.item)+" → слот "+slots[itemIndex];
       itemIndex+=1;
       return line;
-    }).join("\\n");
+    }).join("\n");
     return {
       ok:true,
       message:"Покупка завершена.",
-      rewardMessage:(product.type==="gift"?"🎁 <b>"+product.title+" открыт!</b>\\n\\nВыпало:\\n":"📦 <b>"+product.title+"!</b>\\n\\nПолучено:\\n")+rewardLines+"\\n\\n💸 Стоимость: −"+formatNumber(price)+"🌀"+(discount?"\\n🪙 Скидка золотой монетки: 12%":""),
-      rewardAlert:"🎉 Выпало:\\n"+rewards.map((reward)=>reward.type==="points"?"💰 +"+formatNumber(reward.amount)+"🌀":itemLabel(reward.item)).join("\\n"),
+      rewardMessage:(product.type==="gift"?"🎁 <b>"+product.title+" открыт!</b>\n\nВыпало:\n":"📦 <b>"+product.title+"!</b>\n\nПолучено:\n")+rewardLines+"\n\n💸 Стоимость: −"+formatNumber(price)+"🌀"+(discount?"\n🪙 Скидка золотой монетки: 12%":""),
+      rewardAlert:"🎉 Выпало:\n"+rewards.map((reward)=>reward.type==="points"?"💰 +"+formatNumber(reward.amount)+"🌀":itemLabel(reward.item)).join("\n"),
       page:"boxes",
     };
   } catch {
@@ -908,8 +908,8 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
       if(!Number(results[rewards.length]?.meta?.changes||0)||rewards.some((_,i)=>!Number(results[i]?.meta?.changes||0))) {
         return await replyUseError(env,chatId,fromButton,"Не удалось безопасно открыть комплект. Проверь инвентарь перед повторной попыткой.");
       }
-      const list=rewards.map((id,i)=>"• "+itemLabel(id)+" → слот "+freeSlots[i]).join("\\n");
-      return await sendUseResult(env,chatId,fromButton,"🍽️ Комплект еды Диментора открыт!\\n\\n"+list);
+      const list=rewards.map((id,i)=>"• "+itemLabel(id)+" → слот "+freeSlots[i]).join("\n");
+      return await sendUseResult(env,chatId,fromButton,"🍽️ Комплект еды Диментора открыт!\n\n"+list);
     } catch(error) {
       console.error("Dimentor food set open failed:",error?.message||"Unknown error");
       return await replyUseError(env,chatId,fromButton,"Не удалось открыть комплект. Проверь инвентарь перед повторной попыткой.");
@@ -960,7 +960,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     if(!charge.ok) return await replyUseError(env,chatId,fromButton,"Банка таблеток уже изменилась. Открой инвентарь заново.");
     const changed=await reduceWorkCooldown(db,userId,10*60);
     const rouletteChanged=await reduceRouletteCooldown(db,userId,5*60);
-    const tail=charge.removed?"\\n💊 Банка опустела.":"\\n💊 Осталось: "+charge.remaining+"/5.";
+    const tail=charge.removed?"\n💊 Банка опустела.":"\n💊 Осталось: "+charge.remaining+"/5.";
     return await sendUseResult(env,chatId,fromButton,(changed||rouletteChanged?"💊 Таймер работы сокращён на 10 минут, рулетки — на 5 минут.":"💊 Активных таймеров не было.")+tail);
   }
   if (item === "first_aid_kit") {
@@ -993,7 +993,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     if(!charge.ok) return await replyUseError(env,chatId,fromButton,"Предмет уже изменился. Открой инвентарь заново.");
     const cut=await cutWorkCooldownPercent(db,userId,0.75);
     const icon=item==="yellow_light_jar"?"🫙":"🛢️";
-    const left=charge.removed?"\\n"+icon+" Опустело.":"\\n"+icon+" Осталось: "+charge.remaining+"/"+maximum+".";
+    const left=charge.removed?"\n"+icon+" Опустело.":"\n"+icon+" Осталось: "+charge.remaining+"/"+maximum+".";
     return await sendUseResult(env,chatId,fromButton,cut.seconds>0
       ? icon+" Жёлтый свет сократил оставшийся таймер работы на 75% ("+Math.floor(cut.seconds/60)+" мин "+(cut.seconds%60)+" сек)."+left
       : icon+" Активного таймера работы не было."+left);
@@ -1023,7 +1023,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
     if(!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Хрустальный шар уже использован.");
     const won=Math.random()<0.20;
     if(won) await db.prepare("UPDATE users SET balance=balance+500 WHERE telegram_id=?").bind(userId).run();
-    return await sendUseResult(env,chatId,fromButton,"🔮 "+predictions[Math.floor(Math.random()*predictions.length)]+(won?"\\n\\n✨ +500🌀":"\\n\\n💨 Шар помутнел."));
+    return await sendUseResult(env,chatId,fromButton,"🔮 "+predictions[Math.floor(Math.random()*predictions.length)]+(won?"\n\n✨ +500🌀":"\n\n💨 Шар помутнел."));
   }
   if (item === "dice_of_fate") {
     if (!await consumeInventoryItem(db,userId,slot,item)) return await replyUseError(env,chatId,fromButton,"Кость судьбы уже использована.");
@@ -1265,7 +1265,7 @@ async function useInventoryItem(env, chatId, userId, slot, fromButton = false) {
       const results=await db.batch(statements);
       if(!Number(results[0]?.meta?.changes||0)||results.slice(1).some(result=>!Number(result?.meta?.changes||0)))
         return await replyUseError(env,chatId,fromButton,"Не удалось безопасно использовать палочку. Проверь инвентарь перед повторной попыткой.");
-      return await sendUseResult(env,chatId,fromButton,"🪄 Палочка создала два предмета:\\n• "+itemLabel(rewards[0])+" → слот "+free[0]+"\\n• "+itemLabel(rewards[1])+" → слот "+free[1]);
+      return await sendUseResult(env,chatId,fromButton,"🪄 Палочка создала два предмета:\n• "+itemLabel(rewards[0])+" → слот "+free[0]+"\n• "+itemLabel(rewards[1])+" → слот "+free[1]);
     } catch(error) {
       console.error("Wand item creation failed:",error?.message||"Unknown error");
       return await replyUseError(env,chatId,fromButton,"Не удалось создать предметы. Исходный предмет сохранён, если транзакция была отменена базой.");
