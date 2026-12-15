@@ -190,3 +190,9 @@ test("box catalog exactly matches the six requested reward pools", () => {
   assert.match(text, /32%: \\+500–900🌀/);
   assert.match(text, /28%: \\+3 800–5 900🌀/);
 });
+
+test("box catalog text contains real line breaks, not literal backslash-n sequences", () => {
+  const text = buildShopBoxesText();
+  assert.ok(text.includes("\n"));
+  assert.equal(text.includes("\\n"), false);
+});
