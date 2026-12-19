@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SHOP_RANDOM_BOXES_ENABLED, PROMO_REWARD_ITEMS, calculateWorkPromoChance, buildShopBoxesText, isStoreMessage, redeemPromoReward, resolveBoxRewards, resolveDimentorFoodSet, resolveGiftReward, selectDailyPromoRewards } from "../src/store.js";
+import { SHOP_RANDOM_BOXES_ENABLED, PROMO_REWARD_ITEMS, calculateWorkPromoChance, buildShopBoxesText, isStoreMessage, redeemPromoReward, resolveBoxRewards, resolveDimentorFoodSet, resolveGiftReward, selectDailyPromoRewards, extractPlayerActiveEffects } from "../src/store.js";
 
 test("the shop exposes fixed-price products only", () => {
   assert.equal(SHOP_RANDOM_BOXES_ENABLED, true);
@@ -195,4 +195,34 @@ test("box catalog text contains real line breaks, not literal backslash-n sequen
   const text = buildShopBoxesText();
   assert.ok(text.includes("\n"));
   assert.equal(text.includes("\\n"), false);
+});
+
+
+test("profile displays current effects and filters inactive placeholders", () => {
+  const context = [
+    "Проверенные данные только текущего пользователя из игровой базы:",
+    "Инвентарь (1 предмет):",
+    "1. ☕ Кофе",
+    "Активные эффекты и статусы:",
+    "Экипированный перк: 🏅 Медальон — +18% к выплате за работу",
+    "VIP: ещё 2 ч 15 мин",
+    "Клевер: +20% удачи, ещё 12 мин",
+  ].join("\\n");
+
+  assert.equal(
+    extractPlayerActiveEffects(context),
+    [
+      "Экипированный перк: 🏅 Медальон — +18% к выплате за работу",
+      "VIP: ещё 2 ч 15 мин",
+      "Клевер: +20% удачи, ещё 12 мин",
+    ].join("\\n"),
+  );
+});
+
+test("profile shows a clear empty state when no effects are active", () => {
+  assert.equal(
+    extractPlayerActiveEffects("Активные эффекты и статусы:\\nЭкипированный перк: нет\\nДругие временные эффекты: не обнаружены"),
+    "Активных эффектов нет",
+  );
+  assert.equal(extractPlayerActiveEffects("Контекст без раздела эффектов"), "Активных эффектов нет");
 });
