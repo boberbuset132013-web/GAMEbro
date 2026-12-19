@@ -1,5 +1,5 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
-import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward, selectDailyPromoRewards, PROMO_REWARD_ITEMS, calculateWorkPromoChance } from "./store.js";
+import { ensureStoreSchema, getPlayerAIContext, extractPlayerActiveEffects, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward, selectDailyPromoRewards, PROMO_REWARD_ITEMS, calculateWorkPromoChance } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
 import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState, sanitizeAIResponse, isReplyToBotMessage } from "./ai.js";
@@ -1326,11 +1326,13 @@ async function handleProfile(message, user, env) {
     .first();
 
   if (!row) throw new Error("Player profile was not found.");
-  const [achievementStats, fishingStats] = await Promise.all([
+  const [achievementStats, fishingStats, playerContext] = await Promise.all([
     env.shop_db.prepare("SELECT COUNT(*) AS total FROM user_achievements WHERE telegram_id = ?")
       .bind(String(user.id)).first(),
     getFishingProfileStats(env.shop_db, String(user.id)),
+    getPlayerAIContext(env.shop_db, String(user.id)),
   ]);
+  const activeEffects = extractPlayerActiveEffects(playerContext);
 
   const displayName = escapeHtml(row.display_name || user.first_name || "Игрок");
   const username = user.username ? "@" + escapeHtml(user.username) : "username не указан";
@@ -1366,6 +1368,7 @@ async function handleProfile(message, user, env) {
     "🔥 Серия: <b>" + formatNumber(row.login_streak) + " дн.</b>\n" +
     "🏆 Достижения: <b>" + formatNumber(achievementStats?.total || 0) + " из " + ACHIEVEMENTS.length + "</b>\n" +
     "🎣 Рыбалка: <b>" + escapeHtml(fishingStats.rodName) + "</b> · рыб: <b>" + formatNumber(fishingStats.fishCount) + "</b> · видов: <b>" + fishingStats.fishKinds + "</b>\n\n" +
+    "✨ <b>ДЕЙСТВУЮЩИЕ ЭФФЕКТЫ</b>\n" + escapeHtml(activeEffects) + "\n\n" +
     "📝 <b>ОПИСАНИЕ</b>\n<i>" + description + "</i>";
 
   await sendOrEditMessage(env.BOT_TOKEN, message.chat.id, message.editMessageId, profile, { reply_markup: { inline_keyboard: [] } });

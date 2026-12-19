@@ -1481,6 +1481,25 @@ function itemLabel(itemId) {
   return "📦 " + String(itemId).replace(/_/g, " ");
 }
 
+export function extractPlayerActiveEffects(playerContext) {
+  const context = String(playerContext ?? "");
+  const heading = "Активные эффекты и статусы:";
+  const headingIndex = context.indexOf(heading);
+  if (headingIndex < 0) return "Активных эффектов нет";
+
+  const lines = context
+    .slice(headingIndex + heading.length)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .filter((line) =>
+      line !== "Экипированный перк: нет" &&
+      line !== "Другие временные эффекты: не обнаружены"
+    );
+
+  return lines.length ? lines.join("\n") : "Активных эффектов нет";
+}
+
 export async function getPlayerAIContext(db, userId) {
   await ensureStoreSchema(db);
   const user = await getStoreUser(db, String(userId));
