@@ -207,7 +207,7 @@ test("profile displays current effects and filters inactive placeholders", () =>
     "Экипированный перк: 🏅 Медальон — +18% к выплате за работу",
     "VIP: ещё 2 ч 15 мин",
     "Клевер: +20% удачи, ещё 12 мин",
-  ].join("\\n");
+  ].join("\n");
 
   assert.equal(
     extractPlayerActiveEffects(context),
@@ -215,13 +215,13 @@ test("profile displays current effects and filters inactive placeholders", () =>
       "Экипированный перк: 🏅 Медальон — +18% к выплате за работу",
       "VIP: ещё 2 ч 15 мин",
       "Клевер: +20% удачи, ещё 12 мин",
-    ].join("\\n"),
+    ].join("\n"),
   );
 });
 
 test("profile shows a clear empty state when no effects are active", () => {
   assert.equal(
-    extractPlayerActiveEffects("Активные эффекты и статусы:\\nЭкипированный перк: нет\\nДругие временные эффекты: не обнаружены"),
+    extractPlayerActiveEffects("Активные эффекты и статусы:\nЭкипированный перк: нет\nДругие временные эффекты: не обнаружены"),
     "Активных эффектов нет",
   );
   assert.equal(extractPlayerActiveEffects("Контекст без раздела эффектов"), "Активных эффектов нет");
