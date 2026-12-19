@@ -1,5 +1,5 @@
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID } from "./achievements.js";
-import { ensureStoreSchema, getPlayerAIContext, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward, selectDailyPromoRewards, PROMO_REWARD_ITEMS, calculateWorkPromoChance } from "./store.js";
+import { ensureStoreSchema, getPlayerAIContext, extractPlayerActiveEffects, handleStoreCallback, handleStoreMessage, isStoreMessage, redeemPromoReward, selectDailyPromoRewards, PROMO_REWARD_ITEMS, calculateWorkPromoChance } from "./store.js";
 import { ensureDuelSchema, expireDuelSessions, handleDuelCallback, handleDuelMessage, isDuelMessage } from "./duels.js";
 import { mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "./ui.js";
 import { CHAT_AI_MODELS, CHAT_AI_PERSONAS, AUTO_CHAT_AI_MODEL, DEFAULT_CHAT_AI_MODEL, normalizeChatAIPersona, selectChatAIModels, buildGamebroSystemPrompt, buildPlayerStateFallback, asksAboutOwnPlayerState, sanitizeAIResponse, isReplyToBotMessage } from "./ai.js";
@@ -1332,7 +1332,7 @@ async function handleProfile(message, user, env) {
     getFishingProfileStats(env.shop_db, String(user.id)),
     getPlayerAIContext(env.shop_db, String(user.id)),
   ]);
-  const activeEffects = playerContext.split("Активные эффекты и статусы:\n")[1] || "Активных эффектов нет";
+  const activeEffects = extractPlayerActiveEffects(playerContext);
 
   const displayName = escapeHtml(row.display_name || user.first_name || "Игрок");
   const username = user.username ? "@" + escapeHtml(user.username) : "username не указан";
