@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MAIN_MENU_ACTIONS, mainMenuKeyboard, normalizeLegacyCallbackData, chatAICallbackData, parseChatAICallback } from "../src/ui.js";
 
-test("main menu contains only the six requested navigation sections", () => {
+test("main menu contains exactly the six requested navigation sections", () => {
   const labels = MAIN_MENU_ACTIONS.map(([label]) => label);
-  assert.deepEqual(labels, ["👤 Профиль", "🛒 Магазин", "🎒 Инвентарь", "🏆 Достижения", "📊 Топ игроков", "❔ Команды"]);
-  assert.equal(labels.some((label) => /работ|промокод/i.test(label)), false);
+  assert.deepEqual(labels, ["👤 Профиль", "🛒 Магазин", "🎒 Инвентарь", "🏆 Достижения", "📊 Рейтинг", "❔ Помощь"]);
+  assert.equal(labels.some((label) => /работ|дуэл|батл пасс/i.test(label)), false);
 });
 
 test("main menu creates six owner-scoped Telegram callback payloads", () => {
